@@ -472,16 +472,16 @@
                     }
                 }
 
-                const formElements = mainForm.elements;
-                for (let element of formElements) {
-                 console.log("url: ", url.href)
-                 console.log("element: ", element)
-                    if (element.name && element.value) {
-                        if (element.name !== 'created_at__gte' && element.name !== 'created_at__lte' && element.name !== 'created_at__date') {
-                            url.searchParams.set(element.name, element.value);
-                        }
-                    }
-                }
+                // Named boxes in the filter form, except the created-date params (handled above).
+                const createdDateParams = ['created_at__gte', 'created_at__lte', 'created_at__date'];
+                const fields = Array.from(mainForm.elements)
+                    .filter(element => element.name && !createdDateParams.includes(element.name));
+                // An emptied box means "no filter": drop the value it had in the URL. Hidden inputs only
+                // carry the URL's other params (ordering, date hierarchy, popup), so they never count as cleared.
+                fields.filter(element => !element.value && element.type !== 'hidden')
+                    .forEach(element => url.searchParams.delete(element.name));
+                fields.filter(element => element.value)
+                    .forEach(element => url.searchParams.set(element.name, element.value));
 
 
                 // Check if any new search parameters were added or changed

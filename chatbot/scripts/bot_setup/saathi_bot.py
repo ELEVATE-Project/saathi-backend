@@ -51,6 +51,20 @@ fields.
      its rows are kept.
    - INTRODUCTORY_MESSAGE is now None, as in the reference row (it was '';
      both mean "no text"). This makes a fresh install identical.
+5. A compiled MIP whose user removed every success indicator is now saved
+   (the prompt allows removing them all, but the download handler rejected
+   an empty list, so no MIP and no start-date question followed). The
+   `success_indicators` field now tells the two cases apart: present (even
+   []) means a compiled plan, absent means an in-progress download.
+   - CONTEXT ("### download_file" bullets): new line "For a compiled MIP,
+     always pass `success_indicators`, as an empty array `[]` if the user
+     removed them all. Leave it absent only for an in-progress MIP."
+   - TOOL_CONTEXT: download_file.success_indicators description was "MIP
+     only. 2–3 success indicators.", which contradicted "no minimum"; it now
+     says up to 3, [] when all were removed, absent for an in-progress MIP.
+   - Backend: chatbot/services/mip/creation.py build_mip_content accepts a
+     present but empty list.
+   Tool names, parameters and required fields are unchanged.
 """
 
 import copy
@@ -905,6 +919,7 @@ Call this:
 - When the user explicitly asks to download at any point
 - Pass each MIP section as a separate field — `goal`, `objective`, `duration`, `action_plan` (array), `success_indicators` (array)
 - For in-progress MIPs, pass only the fields completed so far
+- For a compiled MIP, always pass `success_indicators`, as an empty array `[]` if the user removed them all. Leave it absent only for an in-progress MIP.
 - Never include the Knowledge Source in any download field
 - Never include the source disclosure message in any download field — it is chat-only and never appears in downloaded content
 - Set bot_message. A chat holds one MIP, so never mention another plan or an earlier plan in it:
@@ -1127,7 +1142,7 @@ TOOL_CONTEXT = {
                         },
                         'success_indicators': {
                             'type': 'array',
-                            'description': 'MIP only. 2–3 success indicators.',
+                            'description': "MIP only. The compiled plan's success indicators (up to 3). Always pass it for a compiled MIP, as [] when the user removed them all; leave it absent for an in-progress MIP.",
                             'items': {
                                 'type': 'string',
                                 'description': 'What to measure — How often — What good looks like.',

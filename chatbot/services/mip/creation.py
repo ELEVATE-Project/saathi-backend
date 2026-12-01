@@ -7,7 +7,9 @@ the download_file tool's PDF and DOCX are rendered, i.e. when Saathi sends
 then clicks a download button.
 
 A MIP is created only when the plan is complete (goal, objective, duration,
-action steps and success indicators), both files exist, the chat belongs to the
+action steps and the success indicators field, which may be an empty list because
+the user can remove every indicator; an absent field means an in-progress
+download, which is not saved), both files exist, the chat belongs to the
 profile (services/session_ownership.py), and the chat is below
 its MIP limit (CompanyBot.other_params.mip.max_per_chat; when the bot sets none,
 settings.MIP_DEFAULT_MAX_PER_CHAT from env MIP_DEFAULT_MAX_PER_CHAT, 1 when unset). The plan
@@ -18,6 +20,9 @@ chat language, and the rendered files are in that language.
 next_check_in_rule / next_check_in_on stay empty here (BE-03b fills them).
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
 admin filters and moderator scoping read it.
+Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
+(Profile.userid, from Elevate's verified response). A chat signed in through Elevate
+can have no user_id of its own, e.g. when the local token decode gave none.
 """
 import logging
 from typing import NamedTuple
@@ -132,13 +137,16 @@ def build_mip_content(arguments):
             return None, f'action step {i} has no action'
         steps.append({MIP_STEP_ACTION: action, MIP_STEP_WEEK: week, MIP_STEP_STATUS: MIP_STEP_STATUS_PENDING})
 
+    # Absent means an in-progress download (the tool passes only the sections done so far).
+    # Present but empty is a compiled plan: the Saathi prompt lets the user remove every indicator.
     raw_indicators = arguments.get(MIP_ARG_SUCCESS_INDICATORS)
+    if raw_indicators is None:
+        return None, 'success_indicators is missing'
     if isinstance(raw_indicators, str):
         raw_indicators = [raw_indicators]
-    indicators = [s.strip() for s in raw_indicators or [] if isinstance(s, str) and s.strip()] \
-        if isinstance(raw_indicators, list) else []
-    if not indicators:
-        return None, 'success_indicators is missing'
+    if not isinstance(raw_indicators, list):
+        return None, 'success_indicators is not a list'
+    indicators = [s.strip() for s in raw_indicators if isinstance(s, str) and s.strip()]
 
     duration_days = parse_duration_days(arguments.get(MIP_ARG_DURATION), raw_steps)
     if duration_days is None:
@@ -177,8 +185,8 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
     Create the Mip and its MipDetails in one transaction. Returns the Mip, or
     None when the chat is already at its MIP limit or required data is missing.
     """
-    if not chat_session or not chat_session.user_id:
-        logger.warning('[mip] chat %s has no user_id; MIP not saved', getattr(chat_session, 'session', None))
+    if not chat_session:
+        logger.warning('[mip] no chat; MIP not saved')
         return None
     if not profile_id:
         logger.warning('[mip] no profile for chat %s; MIP not saved', chat_session.session)
@@ -198,8 +206,12 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
             logger.warning('[mip] profile %s does not own chat %s (owner profile %s); MIP not saved',
                            profile_id, chat_session.session, locked.profile_id)
             return None
-        if not locked.user_id:
-            logger.warning('[mip] chat %s has no user_id; MIP not saved', chat_session.session)
+        # The chat's own user_id first (unchanged for chats that have one), else the owner's
+        # verified Elevate userid. Safe: the owner was just checked on this locked row.
+        user_id = locked.user_id or profile.userid
+        if not user_id:
+            logger.warning('[mip] chat %s and its profile %s have no user_id; MIP not saved',
+                           chat_session.session, profile_id)
             return None
         existing = Mip.objects.filter(chat_session_id=chat_session.pk).count()
         if existing >= max_per_chat:
@@ -209,7 +221,7 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
 
         mip = Mip(
             profile_id=profile_id,
-            user_id=locked.user_id,
+            user_id=user_id,
             chat_session=chat_session,
             company_id=getattr(company_bot, 'company_id', None),
             title=content['title'],

@@ -15,7 +15,10 @@ way on a fresh database and on an existing one:
 - Flow: matched by flow_route; created, or only the differing fields are
   updated. Links to other bots are resolved by route. `languages` is the list
   of enabled LANGUAGES, in file order.
-- Media templates (optional): matched by flow + type. A stored file is never
+- Media templates (optional): matched by flow + type. If a flow has more than
+  one row of a type, the row downloads use (the lowest id) is managed and the
+  others are reported with a WARNING, never written. A template_name already
+  held by another row is skipped with a WARNING. A stored file is never
   overwritten.
 - Nothing is ever deleted. Rows that aren't in the file are listed as
   "not managed".
@@ -793,13 +796,23 @@ def plan_flow(ctx):
     return op
 
 
+def _download_template(flow, template_type):
+    """
+    The MediaTemplate row downloads use for this flow and type. Same query as the renderer
+    (chatbot/utils/media_preview/media_creation.py): filter(flow=, type=).first(), i.e. the lowest id.
+    """
+    return MediaTemplate.objects.filter(flow=flow, type=template_type).first()
+
+
 def plan_media_templates(ctx, templates):
-    """MediaTemplate rows of this script's flow (FLOW must be set)."""
+    """
+    MediaTemplate rows of this script's flow (FLOW must be set). A flow should have one row per type;
+    if it has more, the row downloads use is managed and the others are reported, never written.
+    A template_name already held by another row is skipped with a WARNING (never a rollback).
+    """
     flow_op = ctx.flow_op
     flow = flow_op.obj
-    existing = {}
-    if flow.pk:
-        existing = {t.type: t for t in MediaTemplate.objects.filter(flow=flow)}
+    released = {}   # template_name -> pk of the row an earlier template of this run renames away from it
     for spec in templates:
         label = f'[template {flow.flow_route} {spec["type"]} {spec["template_name"]}]'
         html = None
@@ -812,7 +825,16 @@ def plan_media_templates(ctx, templates):
                 file_bytes = fh.read()
             file_sha = _sha256(file_bytes)
             file_name = os.path.basename(spec['file_path'])
-        row = existing.get(spec['type'])
+        row = _download_template(flow, spec['type']) if flow.pk else None
+        pending_warnings = []
+        if row is not None:
+            others = list(MediaTemplate.objects.filter(flow=flow, type=spec['type']).exclude(pk=row.pk)
+                          .order_by('pk').values_list('pk', 'template_name'))
+            if others:
+                pending_warnings.append(
+                    f'flow {flow.flow_route} has {len(others) + 1} {spec["type"]} templates; downloads use id '
+                    f'{row.pk} ({row.template_name!r}), so this run manages that one. Never used, left as they '
+                    f'are (delete them in admin): ' + ', '.join(f'id {pk} ({name!r})' for pk, name in others))
         adopted = False
         if row is None:
             by_name = MediaTemplate.objects.filter(template_name=spec['template_name']).select_related('flow').first()
@@ -821,9 +843,15 @@ def plan_media_templates(ctx, templates):
                 ctx.warn(op, f'template_name {spec["template_name"]!r} belongs to flow '
                              f'{by_name.flow.flow_route!r}; not written (rename it there or here)')
                 continue
+            if by_name is not None and by_name.type != spec['type']:
+                op = ctx.add(Op('template', label, by_name, SKIPPED, PART_FLOW))
+                ctx.warn(op, f'template_name {spec["template_name"]!r} is taken by template id {by_name.pk}, a '
+                             f'{by_name.type} row with no flow; not written (rename or delete it in admin, or '
+                             f'rename it here)')
+                continue
             if by_name is not None:
                 row, adopted = by_name, True
-        fields, diffs, before, pending_warnings = [], [], {}, []
+        fields, diffs, before = [], [], {}
         file_needs_upload = False
         if row is None:
             row = MediaTemplate(type=spec['type'], template_name=spec['template_name'],
@@ -839,6 +867,21 @@ def plan_media_templates(ctx, templates):
                 diffs.append(f'flow: None -> {flow.flow_route} (row had no flow; re-attached)')
                 fields.append('flow')
             if row.template_name != spec['template_name']:
+                # template_name is unique: renaming onto a name another row holds would fail the save and
+                # roll back the whole run. Skip this template instead, unless an earlier template of this
+                # run frees that name (templates are applied in file order).
+                owner = (MediaTemplate.objects.filter(template_name=spec['template_name'])
+                         .exclude(pk=row.pk).select_related('flow').first())
+                if owner is not None and released.get(spec['template_name']) != owner.pk:
+                    op = ctx.add(Op('template', label, row, SKIPPED, PART_FLOW))
+                    for message in pending_warnings:
+                        ctx.warn(op, message)
+                    where = f'flow {owner.flow.flow_route!r}' if owner.flow_id else 'no flow'
+                    ctx.warn(op, f'template_name {spec["template_name"]!r} is taken by template id {owner.pk} '
+                                 f'({owner.type}, {where}); id {row.pk} ({row.template_name!r}) not written '
+                                 f'(rename or delete that row in admin, or rename it here)')
+                    continue
+                released[row.template_name] = row.pk
                 before['template_name'] = row.template_name
                 diffs.append(_value_diff('template_name', row.template_name, spec['template_name']))
                 row.template_name = spec['template_name']
@@ -889,6 +932,10 @@ def plan_media_templates(ctx, templates):
             problems = []
             if row.flow_id != ctx.flow_op.obj.pk:
                 problems.append(f'{o.label} is not linked to the flow after saving')
+            active = _download_template(ctx.flow_op.obj, spec['type'])
+            if active is None or active.pk != row.pk:
+                problems.append(f'{o.label} is not the {spec["type"]} template downloads use after saving '
+                                f'(downloads use id {active.pk if active else None})')
             if row.template_name != spec['template_name'] or row.constants_json != spec['constants_json'] \
                     or not texts_equal(row.template, html):
                 problems.append(f'{o.label} fields differ from the file after saving')
