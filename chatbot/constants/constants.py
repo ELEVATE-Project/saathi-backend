@@ -64,6 +64,8 @@ MIP_OTHER_PARAMS_KEY = 'mip'
 MIP_MAX_PER_CHAT_KEY = 'max_per_chat'
 
 MIP_HISTORY_REASON_CREATED = 'MIP generated'            # simple_history change reason
+MIP_HISTORY_REASON_ADMIN_EDITED = 'Edited in admin'      # change reason of a superuser's admin edit
+MIP_HISTORY_REASON_ADMIN_ADDED = 'Added in admin'        # change reason of a check-in rule added in admin
 MIP_READY_MESSAGE = 'Your plan is ready to download.'   # download message of a complete MIP
 
 # Plan length (MipDetails.duration_days).
@@ -84,3 +86,31 @@ MIP_RULE_ASK_START_DATE = 'ASK_START_DATE'
 MIP_RULE_PLACEHOLDER_TITLE = 'title'
 MIP_RULE_PLACEHOLDER_START_DATE = 'start_date'
 MIP_RULE_PLACEHOLDER_END_DATE = 'end_date'
+
+# ── MIP admin (chatbot/admin/mip_admin.py, chatbot/filter/mip_filters.py) ────
+MIP_ADMIN_EXPORT_FILENAME = 'mips.xlsx'
+ADMIN_DATE_RANGE_FILTER_TEMPLATE = 'admin/filters/date_range_filter.html'
+ADMIN_TEXT_INPUT_FILTER_TEMPLATE = 'admin/filters/text_input_filter.html'
+# A stored file URL is shown as a link only when it starts with one of these.
+ADMIN_SAFE_LINK_PREFIXES = ('http://', 'https://')
+# Keys inside each MipStory.captured_elements item ({"text", "source", "original_text"?}).
+MIP_STORY_ELEMENT_TEXT = 'text'
+MIP_STORY_ELEMENT_SOURCE = 'source'
+# Query parameters of the MIP list filters (ID boxes, company).
+MIP_FILTER_PARAM_MIP_ID = 'mip_id'
+MIP_FILTER_PARAM_USER_ID = 'user_id'
+MIP_FILTER_PARAM_SESSION_ID = 'session_id'
+MIP_FILTER_PARAM_EXTERNAL_SESSION_ID = 'external_session_id'
+MIP_FILTER_PARAM_COMPANY = 'company'
+
+# ── Admin created-date dropdown (chatbot/filter/custom_date_from_filter.py) ──
+# Option values of the dropdown; the script in chatbot/templates/admin/filter.html acts on them.
+ADMIN_DATE_OPTION_CLEAR = 'created_at'
+ADMIN_DATE_OPTION_TODAY = 'today'
+ADMIN_DATE_OPTION_YESTERDAY = 'yesterday'
+ADMIN_DATE_OPTION_LAST_WEEK = 'last_week'
+ADMIN_DATE_OPTION_LAST_7_DAYS = 'last_seven_days'
+ADMIN_DATE_OPTION_LAST_30_DAYS = 'last_thirty_days'
+ADMIN_DATE_OPTION_LAST_MONTH = 'last_month'
+ADMIN_DATE_OPTION_SPECIFIC_DATES = 'select_date'
+ADMIN_DATE_OPTION_ON_DATE = 'on_date'

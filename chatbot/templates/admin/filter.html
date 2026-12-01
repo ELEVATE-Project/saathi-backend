@@ -16,23 +16,14 @@
 {% endblock %}
 
 <div style="display: inline-flex;">
-    {% if title == "From Date" %}
+    {% if spec.date_options %}
+    {# Created-date dropdown (chatbot.filter.custom_date_from_filter.CustomAdvanceDateFilter and subclasses) #}
     <div id= 'custom_date_select_id' class="form-group" style="display: inline-block; margin-right: 10px;">
-        <select id="date_range_selector" onchange="toggleDateInputs(this.value)"
-        >
-
-        >
-            <option selected value="default_date">Date</option>
-            <option value="created_at">Clear Date</option>
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="last_week">Last Week</option>
-            <option value="last_seven_days">Last 7 Days</option>
-            <option value="last_thirty_days">Last 30 Days</option>
-            <option value="last_month">Last Month</option>
-            <option value="select_date">Specific Dates</option>
-            <option value="on_date">On Date</option>
-
+        <select id="date_range_selector" onchange="toggleDateInputs(this.value)">
+            <option selected value="default_date">{{ spec.placeholder }}</option>
+            {% for value, label in spec.date_options %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
         </select>
         <input type="hidden"  value="">
 
