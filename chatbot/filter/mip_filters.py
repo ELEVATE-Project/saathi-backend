@@ -5,10 +5,12 @@ The Mip screen filters on its own fields; the MipDetails / MipStory screens filt
 on the same fields through their `mip` link. The "Linked..." subclasses only add
 the `mip__` prefix.
 
-Typed boxes (MIP ID, user ID, chat session ID) and the date ranges render as inputs
+Typed boxes (MIP ID, user ID, session ID = the Saathi chat; on the MipStory screen also the
+external session ID = the story provider's own session) and the date ranges render as inputs
 inside Jazzmin's filter form (templates/admin/filters/), so both a plain submit and the
 Search-button script in templates/admin/filter.html put their values in the URL. An
 empty value means "no filter", and the "x" link next to a filled box clears it.
+The Mip and MipStory screens' created-date dropdown is MipCreatedDateFilter (a subset of the shared one).
 """
 from django.contrib import admin
 from django.contrib.admin.options import IncorrectLookupParameters
@@ -16,9 +18,12 @@ from django.contrib.admin.utils import get_last_value_from_parameters
 from django.core.exceptions import ValidationError
 
 from chatbot.constants.constants import (
-    ADMIN_DATE_RANGE_FILTER_TEMPLATE, ADMIN_TEXT_INPUT_FILTER_TEMPLATE, MIP_FILTER_PARAM_COMPANY, MIP_FILTER_PARAM_MIP_ID,
-    MIP_FILTER_PARAM_SESSION_ID, MIP_FILTER_PARAM_USER_ID,
+    ADMIN_DATE_OPTION_CLEAR, ADMIN_DATE_OPTION_LAST_30_DAYS, ADMIN_DATE_OPTION_LAST_7_DAYS, ADMIN_DATE_OPTION_TODAY,
+    ADMIN_DATE_RANGE_FILTER_TEMPLATE, ADMIN_TEXT_INPUT_FILTER_TEMPLATE, MIP_FILTER_PARAM_COMPANY,
+    MIP_FILTER_PARAM_EXTERNAL_SESSION_ID, MIP_FILTER_PARAM_MIP_ID, MIP_FILTER_PARAM_SESSION_ID,
+    MIP_FILTER_PARAM_USER_ID,
 )
+from chatbot.filter.custom_date_from_filter import CustomAdvanceDateFilter
 from chatbot.models import Company, Profile, ProfileType
 
 LINKED_MIP_PREFIX = 'mip__'   # ORM path from MipDetails / MipStory to their Mip
@@ -86,9 +91,17 @@ class MipUserIdFilter(TextInputFilter):
 
 
 class MipSessionIdFilter(TextInputFilter):
-    title = 'Chat session ID'
+    """The Saathi chat session where the MIP was created (ChatSession.session)."""
+    title = 'Session ID'
     parameter_name = MIP_FILTER_PARAM_SESSION_ID
     lookup = 'chat_session__session'
+
+
+class MipStoryExternalSessionIdFilter(TextInputFilter):
+    """MipStory screen only: the story provider's own session ID (for Mitra: Story.session)."""
+    title = 'External session ID'
+    parameter_name = MIP_FILTER_PARAM_EXTERNAL_SESSION_ID
+    lookup = 'external_session_id'
 
 
 class LinkedMipIdFilter(MipIdFilter):
@@ -134,13 +147,31 @@ class LinkedMipCompanyFilter(MipCompanyFilter):
 # ── MIP status (Mip screen) ──────────────────────────────────────────────────
 class MipStatusFilter(admin.ChoicesFieldListFilter):
     """
-    Mip.status (Generated / Started / Paused / Completed / Closed), labelled "MIP status" so it
-    isn't read as the story's status. Use as list_filter = [('status', MipStatusFilter)].
+    Mip.status (Generated / Started / Paused / Completed / Closed), labelled "Status" (the
+    field's own verbose name is lower-case). The story's status is filtered on the MIP story
+    screen, not here. Use as list_filter = [('status', MipStatusFilter)].
     """
 
     def __init__(self, field, request, params, model, model_admin, field_path):
         super().__init__(field, request, params, model, model_admin, field_path)
-        self.title = 'MIP status'
+        self.title = 'Status'
+
+
+# ── created date (Mip and MipStory screens) ──────────────────────────────────
+_MIP_CREATED_DATE_OPTIONS = (ADMIN_DATE_OPTION_CLEAR, ADMIN_DATE_OPTION_TODAY, ADMIN_DATE_OPTION_LAST_7_DAYS,
+                             ADMIN_DATE_OPTION_LAST_30_DAYS)
+
+
+class MipCreatedDateFilter(CustomAdvanceDateFilter):
+    """
+    The shared created-date dropdown, labelled "Created date" so it isn't read as another date
+    (the MIP's start / end date, the story's generated date), with quick ranges only. Picking
+    dates is covered by the year / month / day bar above the list (date_hierarchy on
+    created_at) and, on the Mip screen, also by the Start date / End date boxes.
+    """
+    title = placeholder = 'Created date'
+    date_options = tuple(option for option in CustomAdvanceDateFilter.date_options
+                         if option[0] in _MIP_CREATED_DATE_OPTIONS)
 
 
 # ── date range ───────────────────────────────────────────────────────────────

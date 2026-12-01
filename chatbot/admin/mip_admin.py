@@ -3,7 +3,7 @@ Django admin for MIP tracking (Saathi 1.5.0, BE-02; design: Plans/SAATHI_1.5.0_M
 
 Who may change what (superusers only; everyone else, moderators included, only views):
 - MIP: the tracking fields (title, status, dates, check-ins, flags). Identity (ID, profile,
-  user ID, chat, company) and timestamps stay locked; status_changed_at follows status.
+  user ID, session, company) and timestamps stay locked; status_changed_at follows status.
 - Story: every field except its MIP.
 - Check-in rules: add and edit. Rules whose code is in
   chatbot/scripts/bot_setup/mip_check_in_rules.py are rewritten by the next
@@ -48,8 +48,8 @@ from chatbot.constants.messages import (
 from chatbot.filter.custom_date_from_filter import CustomAdvanceDateFilter
 from chatbot.filter.mip_filters import (
     DateRangeFieldListFilter, LinkedMipCompanyFilter, LinkedMipIdFilter, LinkedMipSessionIdFilter,
-    LinkedMipUserIdFilter, MipCompanyFilter, MipIdFilter, MipSessionIdFilter, MipStatusFilter,
-    MipUserIdFilter, get_moderator_profile,
+    LinkedMipUserIdFilter, MipCompanyFilter, MipCreatedDateFilter, MipIdFilter, MipSessionIdFilter,
+    MipStatusFilter, MipStoryExternalSessionIdFilter, MipUserIdFilter, get_moderator_profile,
 )
 from chatbot.models import Mip, MipCheckInRule, MipDetails, MipStory
 from chatbot.models.enums import MipCheckInSchedule
@@ -254,7 +254,7 @@ class HistoryLinkColumnMixin:
 
 
 class LinkedMipColumnsMixin:
-    """List columns for MipDetails / MipStory: their MIP and its user, chat and company."""
+    """List columns for MipDetails / MipStory: their MIP and its user, session and company."""
 
     @admin.display(description='MIP', ordering='mip_id')
     def mip_link(self, obj):
@@ -264,7 +264,7 @@ class LinkedMipColumnsMixin:
     def mip_user_id(self, obj):
         return obj.mip.user_id
 
-    @admin.display(description='Chat session ID', ordering='mip__chat_session__session')
+    @admin.display(description='Session ID', ordering='mip__chat_session__session')
     def mip_session(self, obj):
         return obj.mip.chat_session.session
 
@@ -354,12 +354,12 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
     company_lookup = 'company'
     object_history_list_template = 'admin/mip/history_timeline_list.html'
     list_display = ('id', 'title', 'user_id', 'company', 'status', 'story_status', 'start_date', 'end_date',
-                    'next_check_in', 'chat_link', 'created_at', 'history_link')
+                    'next_check_in', 'session_link', 'created_at', 'history_link')
     list_display_links = ('id', 'title')
     list_select_related = ('company', 'next_check_in_rule', 'chat_session', 'story')
     list_filter = (
         MipIdFilter, MipUserIdFilter, MipSessionIdFilter,
-        CustomAdvanceDateFilter,
+        MipCreatedDateFilter,
         ('start_date', DateRangeFieldListFilter),
         ('end_date', DateRangeFieldListFilter),
         ('status', MipStatusFilter),
@@ -375,20 +375,20 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
     list_per_page = 50
     fieldsets = (
         ('MIP', {'fields': ('id', 'title', 'status', 'status_changed_at', 'company', 'user_id', 'profile_link',
-                            'chat_link', 'created_at', 'updated_at')}),
+                            'session_link', 'created_at', 'updated_at')}),
         ('Timeline', {'fields': ('start_date', 'planned_end_date', 'end_date')}),
         ('Check-ins', {'fields': ('next_check_in_rule', 'next_check_in_on', 'check_in_count', 'last_check_in_at',
                                   'is_tracking_declined', 'help_note_shown')}),
     )
     # Locked for editors too: identity, links and timestamps (status_changed_at follows status).
     # Viewers see every field read-only.
-    readonly_fields = ('id', 'status_changed_at', 'company', 'user_id', 'profile_link', 'chat_link', 'created_at',
+    readonly_fields = ('id', 'status_changed_at', 'company', 'user_id', 'profile_link', 'session_link', 'created_at',
                        'updated_at')
     inlines = (MipDetailsInline, MipStoryInline)
 
     export_filename = MIP_ADMIN_EXPORT_FILENAME
     extra_export_fields = {
-        'chat_session_id': lambda mip: mip.chat_session.session,
+        'session_id': lambda mip: mip.chat_session.session,
         'company_name': lambda mip: mip.company.name if mip.company else '',
         'plan_goal': lambda mip: _related(mip, 'details', 'goal') or '',
         'plan_objective': lambda mip: _related(mip, 'details', 'objective') or '',
@@ -469,8 +469,8 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
             return None
         return f'{obj.next_check_in_rule.code} @ {obj.next_check_in_on}'
 
-    @admin.display(description='Chat', ordering='chat_session__session')
-    def chat_link(self, obj):
+    @admin.display(description='Session ID', ordering='chat_session__session')
+    def session_link(self, obj):
         return _admin_link(obj.chat_session, obj.chat_session.session)
 
     @admin.display(description='Profile')
@@ -509,8 +509,8 @@ class MipStoryAdmin(MipCompanyScopeMixin, EditFieldsMixin, SuperuserEditMixin, H
                     'external_session_id', 'language', 'generated_at', 'created_at', 'history_link')
     list_select_related = ('mip__company', 'mip__chat_session')
     list_filter = (
-        LinkedMipIdFilter, LinkedMipUserIdFilter, LinkedMipSessionIdFilter,
-        CustomAdvanceDateFilter,
+        LinkedMipIdFilter, LinkedMipUserIdFilter, LinkedMipSessionIdFilter, MipStoryExternalSessionIdFilter,
+        MipCreatedDateFilter,
         LinkedMipCompanyFilter,
         'status',
         'provider',

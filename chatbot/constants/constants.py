@@ -100,4 +100,17 @@ MIP_STORY_ELEMENT_SOURCE = 'source'
 MIP_FILTER_PARAM_MIP_ID = 'mip_id'
 MIP_FILTER_PARAM_USER_ID = 'user_id'
 MIP_FILTER_PARAM_SESSION_ID = 'session_id'
+MIP_FILTER_PARAM_EXTERNAL_SESSION_ID = 'external_session_id'
 MIP_FILTER_PARAM_COMPANY = 'company'
+
+# ── Admin created-date dropdown (chatbot/filter/custom_date_from_filter.py) ──
+# Option values of the dropdown; the script in chatbot/templates/admin/filter.html acts on them.
+ADMIN_DATE_OPTION_CLEAR = 'created_at'
+ADMIN_DATE_OPTION_TODAY = 'today'
+ADMIN_DATE_OPTION_YESTERDAY = 'yesterday'
+ADMIN_DATE_OPTION_LAST_WEEK = 'last_week'
+ADMIN_DATE_OPTION_LAST_7_DAYS = 'last_seven_days'
+ADMIN_DATE_OPTION_LAST_30_DAYS = 'last_thirty_days'
+ADMIN_DATE_OPTION_LAST_MONTH = 'last_month'
+ADMIN_DATE_OPTION_SPECIFIC_DATES = 'select_date'
+ADMIN_DATE_OPTION_ON_DATE = 'on_date'
