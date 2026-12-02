@@ -33,7 +33,7 @@ from django.db import transaction
 from chatbot.constants.constants import (
     DAYS_PER_MONTH, DAYS_PER_WEEK, DEFAULT_LANGUAGE_CODE, DURATION_UNIT_MONTH_PREFIX, DURATION_UNIT_WEEK_PREFIX,
     LOGGER_NAME, MIP_ARG_ACTION_PLAN, MIP_ARG_DURATION, MIP_ARG_GOAL, MIP_ARG_OBJECTIVE, MIP_ARG_SUCCESS_INDICATORS,
-    MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN,
+    MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN, MIP_DURATION_JOIN_RE,
     MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED, MIP_MAX_PER_CHAT_KEY,
     MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_ASK_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS,
@@ -68,23 +68,48 @@ def _valid_days(days):
     return days if days is not None and MIP_DURATION_DAYS_MIN <= days <= MIP_DURATION_DAYS_MAX else None
 
 
+def _unit_days(unit):
+    """Days in one duration unit ("week" -> 7, "month" -> 30, "day" -> 1)."""
+    unit = unit.lower()
+    if unit.startswith(DURATION_UNIT_WEEK_PREFIX):
+        return DAYS_PER_WEEK
+    if unit.startswith(DURATION_UNIT_MONTH_PREFIX):
+        return DAYS_PER_MONTH
+    return 1
+
+
+def _duration_text_days(text):
+    """
+    Days in a duration's text, adding up the parts of a compound duration:
+    "5 weeks and 5 days" -> 40, "1 month, 2 weeks" -> 44. A next part is added only when its unit
+    is smaller and only a joiner (space, comma, and, plus, &, +) stands between the two, so a
+    restatement such as "35 days (5 weeks)" or "5 weeks (35 days)" is not counted twice.
+    Returns None when the text has no number with a unit.
+    """
+    total = prev_size = prev_end = None
+    for match in MIP_DURATION_RE.finditer(text):
+        size = _unit_days(match.group(2))
+        if total is not None and not (size < prev_size
+                                      and MIP_DURATION_JOIN_RE.fullmatch(text, prev_end, match.start())):
+            break
+        total = (total or 0) + int(match.group(1)) * size
+        prev_size, prev_end = size, match.end()
+    return total
+
+
 def parse_duration_days(duration, action_plan=None):
     """
-    Plan length in days: "30 days" -> 30, "4 weeks" -> 28, "1 month" -> 30, "30" -> 30.
+    Plan length in days: "30 days" -> 30, "4 weeks" -> 28, "1 month" -> 30, "30" -> 30,
+    "5 weeks and 5 days" -> 40 (the same length the downloaded files show).
     Falls back to the last action step's week label x 7 ("Week 3–4" -> 28).
     Returns None when neither can be read (the plan then counts as incomplete).
     """
     if isinstance(duration, (int, float)) and not isinstance(duration, bool):
         return _valid_days(int(duration))
     if isinstance(duration, str):
-        match = MIP_DURATION_RE.search(duration)
-        if match:
-            number, unit = int(match.group(1)), match.group(2).lower()
-            if unit.startswith(DURATION_UNIT_WEEK_PREFIX):
-                number *= DAYS_PER_WEEK
-            elif unit.startswith(DURATION_UNIT_MONTH_PREFIX):
-                number *= DAYS_PER_MONTH
-            return _valid_days(number)
+        days = _duration_text_days(duration)
+        if days is not None:
+            return _valid_days(days)
         bare = MIP_BARE_NUMBER_RE.match(duration)
         if bare:
             return _valid_days(int(bare.group(1)))

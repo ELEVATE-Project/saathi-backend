@@ -428,6 +428,13 @@
                 console.log("SelectedRangeData: ", window.selectedDateRange)
 
                 let url = new URL(window.location.href);
+                // A new search starts on page 1, like Django's own search form. The old page number may not
+                // exist in the new results, and Django then redirects to ?e=1 and drops every filter.
+                // Also drop that redirect's error flag "e": with it in the URL, a second invalid filter
+                // shows Django's "Database error" page instead of a redirect.
+                // (django.contrib.admin.views.main.PAGE_VAR / ERROR_FLAG)
+                url.searchParams.delete('p');
+                url.searchParams.delete('e');
                 let originalSearchParams = new URLSearchParams(url.search);
 
                 if ( window.selectedDateRange) {

@@ -832,6 +832,7 @@ class CommonResponseHandler(BaseResponseHandler):
 
             if channel_name:
                 field_map = {
+                    'name': 'name',
                     'role': 'designation',
                     'school_name': 'org_associated',
                     'district': 'district',

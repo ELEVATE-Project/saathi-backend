@@ -33,6 +33,16 @@ fields.
      or, ta; 20 rows);
    - VERNACULARS (5);
    - FLOW.
+2. TAG_CONTEXT now injects the user's saved profile. CONTEXT already expects
+   the line "User Name: ..., User Role: ..., User School/Organization: ...,
+   User District: ..., User State: ..." at the end of the prompt, but
+   TAG_CONTEXT was '', so a user with saved Elevate details was asked for
+   all five again. PromptBuilder renders it last for this bot, from
+   ums_profile (chatbot/utils/elevate/profile_utils.py, which now also
+   carries the Elevate name). The line is always present; a missing or
+   blank value renders empty, which CONTEXT treats as "missing".
+   CONTEXT, TOOL_CONTEXT, settings, voices, vernaculars and FLOW are
+   unchanged.
 """
 
 import copy
@@ -128,7 +138,11 @@ PRE_CONTEXT = ''
 
 END_CONTEXT = ''
 
-TAG_CONTEXT = ''
+# The saved profile line CONTEXT reads ("READING THE PROFILE"). `or ''` keeps a None value from
+# rendering as the text "None"; trim turns a whitespace-only value into a blank (= missing).
+TAG_CONTEXT = """\
+{% set p = ums_profile or {} %}
+User Name: {{ (p.name or '')|trim }}, User Role: {{ (p.designation or '')|trim }}, User School/Organization: {{ (p.org_associated or '')|trim }}, User District: {{ (p.district or '')|trim }}, User State: {{ (p.state or '')|trim }}"""
 
 DYNAMIC_CONTEXT = ''
 

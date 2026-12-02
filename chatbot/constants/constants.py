@@ -76,6 +76,8 @@ DAYS_PER_MONTH = 30
 DURATION_UNIT_WEEK_PREFIX = 'w'      # "week", "wk", "w"
 DURATION_UNIT_MONTH_PREFIX = 'mo'    # "month", "mo"
 MIP_DURATION_RE = re.compile(r'(\d+)\s*-?\s*(days?|d|weeks?|wks?|w|months?|mo)\b', re.IGNORECASE)
+# Text allowed between the parts of a compound duration ("5 weeks and 5 days", "1 month, 2 weeks").
+MIP_DURATION_JOIN_RE = re.compile(r'[\s,]*(?:(?:and|plus|&|\+)\s*)?', re.IGNORECASE)
 MIP_BARE_NUMBER_RE = re.compile(r'^\s*(\d+)\s*$')
 MIP_NUMBER_RE = re.compile(r'\d+')
 
