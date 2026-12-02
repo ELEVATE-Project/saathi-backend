@@ -82,17 +82,19 @@ def _duration_text_days(text):
     """
     Days in a duration's text, adding up the parts of a compound duration:
     "5 weeks and 5 days" -> 40, "1 month, 2 weeks" -> 44. A next part is added only when its unit
-    is smaller and only a joiner (space, comma, and, plus, &, +) stands between the two, so a
-    restatement such as "35 days (5 weeks)" or "5 weeks (35 days)" is not counted twice.
+    is smaller, it is a remainder (fewer units than fit in one of the previous unit: under 7 days
+    after weeks, under 4 weeks after months) and only a joiner (space, comma, and, plus, &, +)
+    stands between the two. So a restatement such as "35 days (5 weeks)", "5 weeks (35 days)" or
+    "5 weeks, 35 days total" is not counted twice (-> 35).
     Returns None when the text has no number with a unit.
     """
     total = prev_size = prev_end = None
     for match in MIP_DURATION_RE.finditer(text):
-        size = _unit_days(match.group(2))
-        if total is not None and not (size < prev_size
+        count, size = int(match.group(1)), _unit_days(match.group(2))
+        if total is not None and not (size < prev_size and count < prev_size // size
                                       and MIP_DURATION_JOIN_RE.fullmatch(text, prev_end, match.start())):
             break
-        total = (total or 0) + int(match.group(1)) * size
+        total = (total or 0) + count * size
         prev_size, prev_end = size, match.end()
     return total
 
