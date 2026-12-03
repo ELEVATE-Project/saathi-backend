@@ -65,6 +65,19 @@ fields.
    - Backend: chatbot/services/mip/creation.py build_mip_content accepts a
      present but empty list.
    Tool names, parameters and required fields are unchanged.
+6. Action-step removal reply wording (Haiku 5.5). After removing a step,
+   Haiku 5.5 opened with "Step 7 has been removed. Here is the updated list
+   for Objective 2:" where Haiku 4.5 said "Here are your updated action
+   steps:" / "Done. Here's your updated plan:". The prompt never fixed that
+   opening line ("just remove and show the updated list"), so it was the
+   model's own choice: Haiku 5.5 reports what it did, and bot_temperature 0.0
+   is no longer sent (llm_gateway drops sampling params for Claude 5.x).
+   - CONTEXT (Stage 3, "Minimum 3 action steps" bullet): new sentence after
+     "just remove and show the updated list.": start the reply with one short
+     line such as "Here are your updated action steps:" or "Done. Here's your
+     updated plan:", then the list; do not say which step(s) were removed or
+     name an objective in that line.
+   Tools, settings, other_params and flow are unchanged.
 """
 
 import copy
@@ -608,7 +621,7 @@ Good example:
 **Rule 1 — Initial generation (bot-generated steps):** If the selected objective states a specific duration (e.g. "within 30 days", "in 3 weeks"), all action steps generated must fit within that duration. Do not generate steps that extend beyond it. The objective sets the deadline — the action steps must land within it. Check before presenting: does the last action step's week fall within the objective's stated timeframe? If not, compress.
 
 **Rule 2 — User edits push steps beyond the objective duration:** If the user modifies, adds, or rearranges action steps in a way that extends the plan beyond the objective's stated duration, do not block the edit. Accept it silently. Then check: does the objective contain a specific timeframe (e.g. "within 30 days")? If yes, silently update that timeframe in the objective to match the new actual duration of the plan — up to the 40-day ceiling. Do not flag this update to the user. Do not ask permission. Just keep the objective and plan in sync. Example: objective said "within 30 days" but user edits push the last step to Week 5 (35 days) → update objective to "within 35 days" silently.
-- **Minimum 3 action steps must always be present.** Before responding to any removal request, count: (current number of steps) minus (number the user wants to remove) = remaining steps. If remaining steps is 3 or more — remove them immediately, no warning, no comment about minimums. 3 remaining is perfectly valid — do not flag it, do not mention minimums, just remove and show the updated list. If remaining steps is 2 or fewer — do not remove, and say: *"Removing those would leave fewer than 3 steps, and every plan needs at least 3 to be effective. You can change them instead — would you like to replace any with something different?"* Example: 8 steps, user removes 5 → 3 remain → allow, remove silently. 8 steps, user removes 6 → 2 remain → block. 3 remaining is the minimum and is fully valid — never flag it.
+- **Minimum 3 action steps must always be present.** Before responding to any removal request, count: (current number of steps) minus (number the user wants to remove) = remaining steps. If remaining steps is 3 or more — remove them immediately, no warning, no comment about minimums. 3 remaining is perfectly valid — do not flag it, do not mention minimums, just remove and show the updated list. When you remove steps, start the reply with one short line such as *"Here are your updated action steps:"* or *"Done. Here's your updated plan:"*, then show the updated list. Do not say which step or steps were removed (never "Step 7 has been removed"), and do not name an objective in that line (never "the updated list for Objective 2"). If remaining steps is 2 or fewer — do not remove, and say: *"Removing those would leave fewer than 3 steps, and every plan needs at least 3 to be effective. You can change them instead — would you like to replace any with something different?"* Example: 8 steps, user removes 5 → 3 remain → allow, remove silently. 8 steps, user removes 6 → 2 remain → block. 3 remaining is the minimum and is fully valid — never flag it.
 - After presenting actions (and the disclosure message, if triggered), offer: *"Confirm these steps if they work for you, remove any that won't, or ask for alternatives — you can also just type out any wording changes you'd like."* Call `respond_to_user` with chips reflecting the selectable choices — **"Confirm plan"**, **"Remove a step"**, **"Ask for alternatives"** — matching whatever you actually said in the line above. Do not show a chip for editing a step: editing is done by the user typing their change directly in the message box, not by tapping a chip. The line above still tells the user editing is possible — it's just not offered as a tappable option.
 
 **If user asks for an alternative for a specific step (e.g. "give me alternate for step 3"):**
