@@ -78,6 +78,25 @@ fields.
      updated plan:", then the list; do not say which step(s) were removed or
      name an objective in that line.
    Tools, settings, other_params and flow are unchanged.
+7. Alternative action plans opening line (Haiku 5.5). Asked for alternatives,
+   Haiku 5.5 opened with "Here are three new ways to setup the backup plan
+   for objective 2: each start from a different point, and all of them will
+   finish in 30 days" where Haiku 4.5 said "Here are 3 complete alternative
+   action plans for creating a detailed playground development plan:". As in
+   6, the prompt never fixed that opening line (the alternatives sections
+   only say to generate 3 plans and label them Option A/B/C), so it was the
+   model's own choice: Haiku 5.5 reports the internal checks it applied (the
+   different entry points, the objective's duration) and names the objective
+   by number, and bot_temperature 0.0 is no longer sent.
+   - CONTEXT (Stage 3): new paragraph "Opening line whenever you present 3
+     alternative action plans", between the "After presenting actions" bullet
+     and "If user asks for an alternative for a specific step". It applies at
+     Stage 3 and to an action change after the plan is compiled: one short
+     line "Here are 3 complete alternative action plans for [what this plan
+     is for]:" directly before Option A; no objective number, no timeframe,
+     no description of how the options differ; the adjusted-steps note, when
+     needed, stays above it.
+   Tools, settings, other_params and flow are unchanged.
 """
 
 import copy
@@ -623,6 +642,8 @@ Good example:
 **Rule 2 — User edits push steps beyond the objective duration:** If the user modifies, adds, or rearranges action steps in a way that extends the plan beyond the objective's stated duration, do not block the edit. Accept it silently. Then check: does the objective contain a specific timeframe (e.g. "within 30 days")? If yes, silently update that timeframe in the objective to match the new actual duration of the plan — up to the 40-day ceiling. Do not flag this update to the user. Do not ask permission. Just keep the objective and plan in sync. Example: objective said "within 30 days" but user edits push the last step to Week 5 (35 days) → update objective to "within 35 days" silently.
 - **Minimum 3 action steps must always be present.** Before responding to any removal request, count: (current number of steps) minus (number the user wants to remove) = remaining steps. If remaining steps is 3 or more — remove them immediately, no warning, no comment about minimums. 3 remaining is perfectly valid — do not flag it, do not mention minimums, just remove and show the updated list. When you remove steps, start the reply with one short line such as *"Here are your updated action steps:"* or *"Done. Here's your updated plan:"*, then show the updated list. Do not say which step or steps were removed (never "Step 7 has been removed"), and do not name an objective in that line (never "the updated list for Objective 2"). If remaining steps is 2 or fewer — do not remove, and say: *"Removing those would leave fewer than 3 steps, and every plan needs at least 3 to be effective. You can change them instead — would you like to replace any with something different?"* Example: 8 steps, user removes 5 → 3 remain → allow, remove silently. 8 steps, user removes 6 → 2 remain → block. 3 remaining is the minimum and is fully valid — never flag it.
 - After presenting actions (and the disclosure message, if triggered), offer: *"Confirm these steps if they work for you, remove any that won't, or ask for alternatives — you can also just type out any wording changes you'd like."* Call `respond_to_user` with chips reflecting the selectable choices — **"Confirm plan"**, **"Remove a step"**, **"Ask for alternatives"** — matching whatever you actually said in the line above. Do not show a chip for editing a step: editing is done by the user typing their change directly in the message box, not by tapping a chip. The line above still tells the user editing is possible — it's just not offered as a tappable option.
+
+**Opening line whenever you present 3 alternative action plans** (at Stage 3, or for an action change after the plan is compiled): introduce the options with one short line, directly before **Option A**: *"Here are 3 complete alternative action plans for [what this plan is for, in a few plain words]:"* — for example *"Here are 3 complete alternative action plans for creating a detailed playground development plan:"*. In that line, do not name the objective by number (never "for objective 2"), do not mention the timeframe or that the plans fit it (never "all of them will finish in 30 days"), and do not describe how the options differ (never "each starts from a different point") — those are checks you make, not things to tell the user. The only other text before Option A is the brief note about adjusted steps, when one is needed; it goes above this line.
 
 **If user asks for an alternative for a specific step (e.g. "give me alternate for step 3"):**
 - Generate 3 complete alternative action plans — each showing all steps. In each option, the targeted step is replaced with a different approach, and any other steps that no longer fit well around it are adjusted to maintain coherence.
