@@ -355,7 +355,6 @@ Exit codes:
 | `… --apply` | write, asking first |
 | `… --apply --yes` | write without asking |
 | `… --apply --allow-breaking` | also allow removing a tool or parameter, or making one required |
-| Locally: `./dev.sh backend-script chatbot/scripts/bot_setup/<script>.py --company shikshalokamstaging` | |
 
 ### 1. `sync_saathi_title_bot.py`: `/saathi-title`
 
@@ -406,8 +405,14 @@ Expected first run:
 ### Fresh install
 
 On a new environment with no bot rows:
-1. Run `./dev.sh setup backend` (on a server: `migrate` + `prepare_db`) for the
-   tables, Provider rows and company. The seed isn't needed.
+1. Create the tables, Provider rows and company (the seed isn't needed).
+   `prepare_db` also runs the migrations; set `COMPANY_SLUG` to the `<slug>` you
+   pass to the scripts.
+
+   ```bash
+   COMPANY_SLUG=<slug> uv run --frozen python manage.py prepare_db --schemas shikshalokam
+   ```
+
 2. Run the four scripts with `--apply` in the order above.
 3. Re-run each dry run: all must report `0 to create, 0 to update`.
 
