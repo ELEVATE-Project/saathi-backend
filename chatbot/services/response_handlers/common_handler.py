@@ -1,7 +1,7 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
 from chatbot.constants.constants import (
     EXTRA_CONTENT_KEY, FINISH_REASON_STOP, INITIATED_BY_AI, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY,
-    MIP_INDICATOR_KEY, MIP_INDICATOR_SESSION_KEY, MIP_INDICATOR_SHOW_KEY, MIP_READY_MESSAGE, QUICK_REPLY_CHIPS_KEY,
+    MIP_INDICATOR_KEY, MIP_INDICATOR_SESSION_KEY, MIP_INDICATOR_SHOW_KEY, MIP_READY_MESSAGE, MIP_RULE_ASK_START_DATE,
 )
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
@@ -973,8 +973,12 @@ class CommonResponseHandler(BaseResponseHandler):
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
         """Send and save the start-date question as its own bot message, after the download message."""
+        from chatbot.services.mip.check_in_messages import check_in_extra_content
+
         message, chips = mip_followup.question
-        extra_content = {QUICK_REPLY_CHIPS_KEY: list(chips), **mip_followup.extra}
+        # Saved as an ASK_START_DATE check-in, so the later asks see it (check_in_messages.previous_check_ins).
+        extra_content = {**check_in_extra_content(mip_followup.mip, MIP_RULE_ASK_START_DATE, chips),
+                         **mip_followup.extra}
         try:
             translated_message = translate_and_send_message(
                 accumulated_message=message,
