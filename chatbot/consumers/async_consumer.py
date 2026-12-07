@@ -175,7 +175,7 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
 
                 if not session_created:
                     company_chat_status = await self.determine_company_chat_status_async(
-                        session_id=self.session_id, profile_id=self.profile_id, route=self.bot_route
+                        session_id=self.session_id, company_bot=self.company_bot
                     )
                     await self.update_session_status(chat_status=company_chat_status)
             else:
@@ -197,7 +197,7 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                     )
                     return
                 company_chat_status = await self.determine_company_chat_status_async(
-                    session_id=self.session_id, profile_id=self.profile_id, route=self.bot_route
+                    session_id=self.session_id, company_bot=self.company_bot
                 )
                 await self.channel_layer.send(
                     self.channel_name,
@@ -248,11 +248,12 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
             )
 
             if message_type != 'authenticate':
-                # Start the Celery task but don't wait for it
+                # Start the Celery task but don't wait for it. It gets the bot authenticate
+                # checked, not just its route: a route is not unique across companies.
                 get_flow_response.delay(
                     self.channel_name, self.session_id, self.profile_id, self.route,
                     'common', self.bot_route, access_token=self.access_token,
-                    ums_profile=self.ums_profile
+                    ums_profile=self.ums_profile, company_bot_id=self.company_bot.id
                 )
 
         except Exception as e:
@@ -298,13 +299,24 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
 
     @database_sync_to_async
     def get_company_bot(self, profile, route):
-        """The chat bot at `route`, or None when no such bot is the main bot of an active flow."""
+        """
+        The chat bot at `route`, or None when no such bot is the main bot of an active flow, or
+        when the route alone matches more than one (routes are unique per company only, and
+        Elevate profiles have no company). The rest of the socket's turns use this bot; the
+        route is not looked up again.
+        """
         bots = chat_bots()
         try:
             if profile and profile.company_id:
                 return bots.get(company=profile.company, route=route)
             return bots.get(route=route)
         except CompanyBot.DoesNotExist:
+            return None
+        except CompanyBot.MultipleObjectsReturned:
+            logger.warning(
+                '[authenticate] bot_route %r is a chat bot of more than one company and profile %s '
+                'has no company; refused', route, getattr(profile, 'pk', None)
+            )
             return None
 
     @database_sync_to_async
