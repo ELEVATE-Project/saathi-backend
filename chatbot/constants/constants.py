@@ -30,6 +30,9 @@ INITIATED_BY_AI = 'AI'               # save_in_company_db(initiated_by=...) for 
 FINISH_REASON_STOP = 'stop'          # finish_reason of a complete bot message
 DEFAULT_LANGUAGE_CODE = 'en'         # chat language when none is known
 
+# ── LLM chat message roles ───────────────────────────────────────────────────
+LLM_ROLE_ASSISTANT = 'assistant'     # role of a bot turn in the messages sent to the LLM gateway
+
 # Keys of a bot message's extra_content (read by saathi-frontend).
 EXTRA_CONTENT_KEY = 'extra_content'  # CompanyChat.other_params key that holds the extra_content
 QUICK_REPLY_CHIPS_KEY = 'quick_reply_chips'
