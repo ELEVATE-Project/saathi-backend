@@ -1,8 +1,11 @@
 from celery import shared_task
 from django.db import transaction
+from chatbot.constants.constants import LLM_ROLE_ASSISTANT
 from chatbot.models import ChatSession, CompanyChat, Voice, VoiceType
 from chatbot.models.company_models import Flow
-from chatbot.llm_models.llm_gateway import call_llm_gateway, build_gateway_params, get_effective_provider_model
+from chatbot.llm_models.llm_gateway import (
+    build_call_metadata, build_gateway_params, call_llm_gateway, get_effective_provider_model,
+)
 from chatbot.utils.chat_utils import get_guided_chat
 from chatbot.utils.audio_provider_utils import text_translate_provider
 import json_repair
@@ -70,6 +73,10 @@ def generate_session_title(session_id, language='en'):
         .values("receiver", "receiver__id", "translated_message", "message", "status", "created_at")
     )
     messages = get_guided_chat(company_bot=company_bot, company_chats=company_chats)
+    # The task runs after the bot's last reply. Models without assistant prefill (Haiku 5.5)
+    # reject a conversation that ends with an assistant turn; the title comes from user messages only.
+    while messages and messages[-1].get('role') == LLM_ROLE_ASSISTANT:
+        messages.pop()
 
     tools = company_bot.tool_context
     if tools and isinstance(tools, str):
@@ -92,6 +99,7 @@ def generate_session_title(session_id, language='en'):
         params=build_gateway_params(company_bot),
         tools=tools or None,
         tool_choice=tool_choice,
+        metadata=build_call_metadata(session_id, company_bot, 'title', language=language),
     )
 
     if not response:
