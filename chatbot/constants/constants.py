@@ -122,8 +122,16 @@ DURATION_UNIT_MONTH_PREFIX = 'mo'    # "month", "mo"
 MIP_DURATION_RE = re.compile(r'(\d+)\s*-?\s*(days?|d|weeks?|wks?|w|months?|mo)\b', re.IGNORECASE)
 # Text allowed between the parts of a compound duration ("5 weeks and 5 days", "1 month, 2 weeks").
 MIP_DURATION_JOIN_RE = re.compile(r'[\s,]*(?:(?:and|plus|&|\+)\s*)?', re.IGNORECASE)
+# A joiner that states a sum outright ("1 week plus 10 days", "10 days + 1 week"): the next part is always added.
+MIP_DURATION_PLUS_JOIN_RE = re.compile(r'[\s,]*(?:plus|\+)\s*', re.IGNORECASE)
 MIP_BARE_NUMBER_RE = re.compile(r'^\s*(\d+)\s*$')
 MIP_NUMBER_RE = re.compile(r'\d+')
+# A plan label at the start of a MIP title ("Improvement Plan — ", "Micro-Improvement Plan: ", "MIP for "),
+# removed before the title is saved; the rest is "[challenge], [school or organisation]".
+MIP_TITLE_LABEL_RE = re.compile(
+    r'^\s*(?:(?:micro[\s-]*)?improvement\s+plan|mip)(?:\s*[—–:|-]\s*|\s+(?:for|on)\s+|\s*$)',
+    re.IGNORECASE,
+)
 
 # ── MIP check-in rules (MipCheckInRule) ──────────────────────────────────────
 # Rows are set up by chatbot/scripts/bot_setup/mip_check_in_rules.py.

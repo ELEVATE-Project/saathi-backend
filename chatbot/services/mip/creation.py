@@ -16,6 +16,8 @@ settings.MIP_DEFAULT_MAX_PER_CHAT from env MIP_DEFAULT_MAX_PER_CHAT, 1 when unse
 is stored in English, from the LLM's original tool arguments, the same
 internal language as CompanyChat.message; MipDetails.language records the
 chat language, and the rendered files are in that language.
+Mip.title is the tool's `title` ("[challenge], [school or organisation]") with
+any leading plan label such as "Improvement Plan — " removed; the goal when empty.
 
 next_check_in_rule / next_check_in_on stay empty here (BE-03b fills them).
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
@@ -34,10 +36,10 @@ from chatbot.constants.constants import (
     DAYS_PER_MONTH, DAYS_PER_WEEK, DEFAULT_LANGUAGE_CODE, DURATION_UNIT_MONTH_PREFIX, DURATION_UNIT_WEEK_PREFIX,
     LOGGER_NAME, MIP_ARG_ACTION_PLAN, MIP_ARG_DURATION, MIP_ARG_GOAL, MIP_ARG_OBJECTIVE, MIP_ARG_SUCCESS_INDICATORS,
     MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN, MIP_DURATION_JOIN_RE,
-    MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED, MIP_MAX_PER_CHAT_KEY,
-    MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_ASK_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE,
+    MIP_DURATION_PLUS_JOIN_RE, MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED,
+    MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_ASK_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS,
-    MIP_STEP_STATUS_PENDING, MIP_STEP_WEEK,
+    MIP_STEP_STATUS_PENDING, MIP_STEP_WEEK, MIP_TITLE_LABEL_RE,
 )
 from chatbot.models import ChatSession, Mip, MipCheckInRule, MipDetails, Profile
 from chatbot.models.enums import MipStatus
@@ -81,19 +83,25 @@ def _unit_days(unit):
 def _duration_text_days(text):
     """
     Days in a duration's text, adding up the parts of a compound duration:
-    "5 weeks and 5 days" -> 40, "1 month, 2 weeks" -> 44. A next part is added only when its unit
-    is smaller, it is a remainder (fewer units than fit in one of the previous unit: under 7 days
-    after weeks, under 4 weeks after months) and only a joiner (space, comma, and, plus, &, +)
-    stands between the two. So a restatement such as "35 days (5 weeks)", "5 weeks (35 days)" or
-    "5 weeks, 35 days total" is not counted twice (-> 35).
+    "5 weeks and 5 days" -> 40, "1 month, 2 weeks" -> 44.
+    An explicit "plus" or "+" between two parts states a sum, so the next part is always added,
+    whatever its unit or size: "1 week plus 10 days" -> 17, "10 days + 1 week" -> 17.
+    After any other joiner (space, comma, and, &) a next part is added only when its unit is smaller
+    and it is a remainder (fewer units than fit in one of the previous unit: under 7 days after
+    weeks, under 4 weeks after months). Anything else between the parts stops the count. So a
+    restatement such as "35 days (5 weeks)", "5 weeks (35 days)" or "5 weeks, 35 days total" is not
+    counted twice (-> 35).
     Returns None when the text has no number with a unit.
     """
     total = prev_size = prev_end = None
     for match in MIP_DURATION_RE.finditer(text):
         count, size = int(match.group(1)), _unit_days(match.group(2))
-        if total is not None and not (size < prev_size and count < prev_size // size
-                                      and MIP_DURATION_JOIN_RE.fullmatch(text, prev_end, match.start())):
-            break
+        if total is not None:
+            explicit_sum = MIP_DURATION_PLUS_JOIN_RE.fullmatch(text, prev_end, match.start())
+            remainder = (size < prev_size and count < prev_size // size
+                         and MIP_DURATION_JOIN_RE.fullmatch(text, prev_end, match.start()))
+            if not (explicit_sum or remainder):
+                break
         total = (total or 0) + count * size
         prev_size, prev_end = size, match.end()
     return total
@@ -102,7 +110,7 @@ def _duration_text_days(text):
 def parse_duration_days(duration, action_plan=None):
     """
     Plan length in days: "30 days" -> 30, "4 weeks" -> 28, "1 month" -> 30, "30" -> 30,
-    "5 weeks and 5 days" -> 40 (the same length the downloaded files show).
+    "5 weeks and 5 days" -> 40, "1 week plus 10 days" -> 17 (the same length the downloaded files show).
     Falls back to the last action step's week label x 7 ("Week 3–4" -> 28).
     Returns None when neither can be read (the plan then counts as incomplete).
     """
@@ -133,6 +141,19 @@ def _text(value):
         parts = [str(v).strip() for v in value if isinstance(v, (str, int, float)) and str(v).strip()]
         return '\n'.join(parts) or None
     return None
+
+
+def _clean_title(title):
+    """
+    The MIP title without a leading plan label: "Improvement Plan — Basic Mathematics Concepts, LFGHS"
+    -> "Basic Mathematics Concepts, LFGHS". None when nothing is left (the caller then uses the goal).
+    """
+    if not title:
+        return None
+    cleaned = MIP_TITLE_LABEL_RE.sub('', title, count=1).strip()
+    if cleaned != title:
+        logger.info('[mip] removed the plan label from title %r', title)
+    return cleaned or None
 
 
 def build_mip_content(arguments):
@@ -180,7 +201,7 @@ def build_mip_content(arguments):
         return None, (f'duration {arguments.get(MIP_ARG_DURATION)!r} could not be read and no week label to '
                       f'fall back on')
 
-    title = _text(arguments.get(MIP_ARG_TITLE)) or goal
+    title = _clean_title(_text(arguments.get(MIP_ARG_TITLE))) or goal
     return {
         'title': title[:_TITLE_MAX],
         'goal': goal,
