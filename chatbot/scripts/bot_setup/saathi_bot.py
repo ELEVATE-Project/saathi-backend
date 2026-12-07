@@ -63,23 +63,14 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
    area and the user's school, as Haiku 4.5 does on PROD (the only exception
    to "No acknowledgement turns"). An opening that says what is going wrong
    still goes straight to diagnostic questions (CONTEXT, Routing and Stage 1).
-9. Web search and the MIP source disclosure (chat 457). The prompt no longer
-   says web search runs "automatically in the background" or refers to a
-   `web_search_enabled` setting the model never receives: Saathi calls the
-   `web_search` tool itself when it is in its tool list. The disclosure now
-   has two fixed lines: the internet line only when `web_search` results were
-   used in that turn, otherwise "I couldn't find the answer from my knowledge
-   base, so I have suggested a solution based on general good practice for
-   your challenge." One shared once-per-MIP budget and the same placement
-   (CONTEXT: Core Behaviour Principles, Source Attribution Rules, Stage 2,
-   Stage 3, search_knowledge_base, Does-not list).
-10. OTHER_PARAMS["web_search"] = {"engine": "exa"}: the OpenRouter web search
-    tool uses Exa instead of the model's native search. With "native",
-    OpenRouter returns web results only for text the reply quotes, so
-    paraphrased MIP objectives showed no web sources (chat 457). Exa returns
-    every result found. Exa ignores user_location (India). OpenRouter
-    documents max_uses as forwarded to Anthropic only, so its per-request
-    cap is not confirmed for Exa; the backend's per-turn count still applies.
+9. Web search disclosure (CONTEXT): Saathi calls `web_search`
+   itself (no "automatic" search, no `web_search_enabled`). The internet line
+   only after `web_search` results were used that turn, else the new "general
+   good practice" line; one shared once-per-MIP budget.
+10. OTHER_PARAMS["web_search"] = {"engine": "exa"}: native search returned web
+    sources only for quoted text; Exa returns every result. Exa ignores
+    user_location; its max_uses cap is unconfirmed (the backend's per-turn
+    count still applies).
 """
 
 import copy
