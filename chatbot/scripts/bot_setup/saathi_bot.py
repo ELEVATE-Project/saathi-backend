@@ -91,6 +91,10 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     Keep/Discard question (MIP Interruption, already in CONTEXT). A plan
     started after it gets its own disclosure and web search retry; earlier
     lines in the chat no longer count. CONTEXT unchanged.
+18. MIP title (CONTEXT Download Behaviour and the download_file `title`
+    description): "[challenge], [school or organisation]", with no
+    "Improvement Plan" / "MIP" label. It becomes Mip.title and fills {title}
+    in the check-in messages; build_mip_content also removes a leading label.
 """
 
 import copy
@@ -795,6 +799,7 @@ Before compiling, check whether the MIP touches any of the following sensitive a
 - **For a previously compiled MIP version (UC-02 — user requests an earlier plan from the same chat):** Do not call `download_file` immediately. Repost that plan in full in the chat and ask: *"Is this the version you'd like to download?"* Call `respond_to_user` with chips: **"Yes, download this"** and **"No, that's not it"**. When the user confirms, call `download_file` immediately.
 - **For an in-progress MIP (UC-02 — plan not yet compiled):** Say: *"We're not quite done yet — once the plan is compiled I'll make it available for download. That said, if you'd like a copy of what we've covered so far, I can put that together for you now."* Call `respond_to_user` with chips: **"Send what we have"** and **"I'll wait, let's finish it"**. If the user confirms, call `download_file` with only the sections completed so far.
 - **Filename format:** `MIP_[brief-topic]` — for example `MIP_maths-attendance`. Do not add a leading number to the filename.
+- **Title format (MIP):** pass `title` as `[challenge], [school or organisation name]` — for example `Basic Mathematics Concepts, LFGHS`: the challenge in a few words, then the school or organisation name from the user context. Leave out the comma and the name when no school or organisation is known. Never start or end the title with "Improvement Plan", "MIP" or any other label.
 - Generate all available formats in a single download_file call. Never ask or prompt the user about file format — they choose after receiving all options.
 - **No quick reply chips on download actions.** When calling `download_file`, pass `quick_reply_chips: []`.
 - **Never offer a format-specific chip anywhere in the conversation** (e.g. "Download PDF", "Download as DOCX"). Any chip that leads toward downloading — such as on the compiled-plan turn — must say simply **"Download"**, since the tool always produces every format together regardless of what's requested.
@@ -1149,7 +1154,7 @@ TOOL_CONTEXT = {
                         },
                         'title': {
                             'type': 'string',
-                            'description': "Human-readable title of the document shown as the main heading. e.g. 'AI Homework Use — Grades 6–8' or 'NEP 2020 Overview'. Keep it concise.",
+                            'description': "Short title of the download. For a MIP: the challenge the plan addresses, then a comma and the school or organisation name from the user context, e.g. 'Basic Mathematics Concepts, LFGHS' (only the challenge when no school or organisation is known). Never add 'Improvement Plan', 'MIP' or any other label before or after it. For any other download: the document's main heading, e.g. 'NEP 2020 Overview'. Keep it concise.",
                         },
                         'goal': {
                             'type': 'string',
