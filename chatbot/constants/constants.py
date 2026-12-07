@@ -22,6 +22,9 @@ LOGGER_NAME = 'django'
 # chatbot/services/session_ownership.py. The WebSocket answers a foreign session ID
 # with this system event (message text: chatbot/constants/messages.py) and closes the socket.
 WS_EVENT_SESSION_FORBIDDEN = 'session_forbidden'
+# A client may only open the main bot of an active flow (chatbot/services/chat_bot_access.py).
+# The WebSocket answers any other bot_route with this system event and closes the socket.
+WS_EVENT_BOT_NOT_AVAILABLE = 'bot_not_available'
 # ChatSession fields that decide whose chat it is; set at creation, never changed by a REST update.
 CHAT_SESSION_OWNER_FIELDS = ('session', 'profile', 'user_id', 'company_bot')
 
@@ -32,6 +35,8 @@ DEFAULT_LANGUAGE_CODE = 'en'         # chat language when none is known
 
 # ── LLM chat message roles ───────────────────────────────────────────────────
 LLM_ROLE_ASSISTANT = 'assistant'     # role of a bot turn in the messages sent to the LLM gateway
+LLM_ROLE_USER = 'user'               # role of a user turn
+LLM_ROLE_SYSTEM = 'system'           # role of the system prompt
 
 # Keys of a bot message's extra_content (read by saathi-frontend).
 EXTRA_CONTENT_KEY = 'extra_content'  # CompanyChat.other_params key that holds the extra_content
@@ -98,6 +103,7 @@ MIP_STEP_ACTION = 'action'
 MIP_STEP_WEEK = 'week'
 MIP_STEP_STATUS = 'status'
 MIP_STEP_STATUS_PENDING = 'PENDING'
+MIP_STEP_STATUS_COMPLETED = 'COMPLETED'   # a done step (update_mip_progress, BE-07)
 
 # MipDetails.files keys.
 MIP_FILE_PDF = 'pdf'
@@ -140,6 +146,25 @@ MIP_RULE_ASK_START_DATE = 'ASK_START_DATE'
 MIP_RULE_PLACEHOLDER_TITLE = 'title'
 MIP_RULE_PLACEHOLDER_START_DATE = 'start_date'
 MIP_RULE_PLACEHOLDER_END_DATE = 'end_date'
+
+# ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
+# extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).
+MIP_CHECK_IN_KEY = 'check_in'
+# CompanyBot.other_params.mip key: route of the bot that writes the check-in messages.
+MIP_CHECK_IN_BOT_ROUTE_KEY = 'check_in_bot_route'
+# The writer bot's tool and its argument (chatbot/scripts/bot_setup/mip_check_in_bot.py).
+MIP_CHECK_IN_TOOL = 'write_check_in'
+MIP_CHECK_IN_TOOL_MESSAGE = 'message'
+MIP_CHECK_IN_CALL_KIND = 'mip_check_in'   # gateway metadata call_kind and usage log label
+# Where a sent check-in's text came from.
+MIP_CHECK_IN_SOURCE_WRITER = 'writer'
+MIP_CHECK_IN_SOURCE_TEMPLATE = 'template'
+MIP_CHECK_IN_MAX_CHARS = 400              # a longer writer message falls back to the rule template
+MIP_CHECK_IN_PREVIOUS_LIMIT = 5           # earlier check-ins of the MIP shown to the writer
+MIP_CHECK_IN_CONVERSATION_LIMIT = 12      # latest chat messages shown to the writer
+MIP_CHECK_IN_MESSAGE_CHARS = 500          # each chat message is cut to this length
+MIP_CHECK_IN_STEPS_LIMIT = 10             # action steps listed for the writer
+MIP_CHECK_IN_STEP_CHARS = 200             # each action step is cut to this length
 
 # ── MIP admin (chatbot/admin/mip_admin.py, chatbot/filter/mip_filters.py) ────
 MIP_ADMIN_EXPORT_FILENAME = 'mips.xlsx'

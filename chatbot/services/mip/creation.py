@@ -313,8 +313,17 @@ def render_rule_message(template, title):
         return template or ''
 
 
+def rule_chips(rule):
+    """A check-in rule's quick-reply chips, without blanks and non-strings; [] when it has none."""
+    return [c for c in (rule.quick_reply_chips or []) if isinstance(c, str) and c.strip()]
+
+
 def get_start_date_question(flow, title):
-    """(message, chips) from the flow's active ASK_START_DATE rule, or None when there is no such rule."""
+    """
+    (message, chips) from the flow's active ASK_START_DATE rule, or None when there is no such rule.
+    This is the first ask, sent right after the download, so it is the rule's fixed template; later
+    asks of the same rule are written by check_in_messages.compose_check_in.
+    """
     if flow is None:
         return None
     rule = MipCheckInRule.objects.filter(flow=flow, code=MIP_RULE_ASK_START_DATE, is_active=True).first()
@@ -323,5 +332,4 @@ def get_start_date_question(flow, title):
     message = render_rule_message(rule.message_template, title).strip()
     if not message:
         return None
-    chips = [c for c in (rule.quick_reply_chips or []) if isinstance(c, str) and c.strip()]
-    return message, chips
+    return message, rule_chips(rule)
