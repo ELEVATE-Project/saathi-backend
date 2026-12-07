@@ -65,11 +65,13 @@ MAX_PARALLEL_KB_CALLS = 3
 
 # ── Source disclosure lines (base_response_handler) ─────────────────────────
 # CompanyBot.other_params key, set for /saathi-bot by chatbot/scripts/bot_setup/saathi_bot.py OTHER_PARAMS:
-# {"internet_line": str, "general_line": str, "once_per_chat": bool, "search_before_general_line": bool}
+# {"internet_line": str, "general_line": str, "new_plan_line": str, "once_per_chat": bool,
+#  "search_before_general_line": bool}
 SOURCE_DISCLOSURE_PARAM = 'source_disclosure'
 SOURCE_DISCLOSURE_INTERNET_LINE = 'internet_line'
 SOURCE_DISCLOSURE_GENERAL_LINE = 'general_line'
-SOURCE_DISCLOSURE_ONCE_PER_CHAT = 'once_per_chat'                # drop a line already shown earlier in the chat
+SOURCE_DISCLOSURE_NEW_PLAN_LINE = 'new_plan_line'                # a new plan starts here: earlier lines don't count
+SOURCE_DISCLOSURE_ONCE_PER_CHAT = 'once_per_chat'                # drop a line already shown earlier in the plan
 SOURCE_DISCLOSURE_SEARCH_FIRST = 'search_before_general_line'    # general line with no search → one retry
 # The retry's message to the model after a draft that used the general line without searching (never shown to
 # the user).

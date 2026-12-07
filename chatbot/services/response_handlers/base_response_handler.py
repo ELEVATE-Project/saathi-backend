@@ -7,8 +7,8 @@ from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, OPENROUTER_WEB_SEARCH_TOOL_NAME,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
-    SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT, SOURCE_DISCLOSURE_PARAM,
-    SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
+    SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
+    SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -156,20 +156,35 @@ class BaseResponseHandler(ABC):
         return [p for p in (self._line_pattern(line) for line in lines if isinstance(line, str)) if p]
 
     def _disclosure_shown_earlier(self, company_bot, history):
-        """True when a bot message in the chat history (before this turn) already has a disclosure line."""
+        """True when a bot message in the current plan's history (before this turn) already has a disclosure line.
+
+        A chat can hold more than one plan draft: the user can keep or discard an unfinished plan and start a new
+        one. With source_disclosure.new_plan_line set, the bot message asking about that switch starts a new plan,
+        so only the text after its last new-plan line counts. Without it, the whole chat history counts.
+        """
         patterns = self._disclosure_patterns(company_bot)
+        new_plan_line = self._disclosure_config(company_bot).get(SOURCE_DISCLOSURE_NEW_PLAN_LINE)
+        new_plan = self._line_pattern(new_plan_line) if isinstance(new_plan_line, str) else None
+        shown = False
         for msg in history or []:
             if msg.get('role') != 'assistant' or not isinstance(msg.get('content'), str):
                 continue
-            if any(p.search(msg['content']) for p in patterns):
-                return True
-        return False
+            content = msg['content']
+            if new_plan is not None:
+                switches = list(new_plan.finditer(content))
+                if switches:
+                    shown = False
+                    content = content[switches[-1].end():]
+            if any(p.search(content) for p in patterns):
+                shown = True
+        return shown
 
     def _drop_repeated_disclosure(self, company_bot, text, history, session_id):
-        """Once per chat: remove the disclosure line from a reply when an earlier bot message already had one.
+        """Once per plan: remove the disclosure line from a reply when an earlier bot message of the same plan
+        already had one (see _disclosure_shown_earlier).
 
-        Only for a bot with source_disclosure.once_per_chat (a chat holds one MIP). The line is removed with
-        the blank line around it, so the reply keeps its content, then its closing line.
+        Only for a bot with source_disclosure.once_per_chat. The line is removed with the blank line around it,
+        so the reply keeps its content, then its closing line.
         """
         cfg = self._disclosure_config(company_bot)
         if cfg.get(SOURCE_DISCLOSURE_ONCE_PER_CHAT) is not True or not isinstance(text, str) or not text:
@@ -215,7 +230,7 @@ class BaseResponseHandler(ABC):
         The prompt's order is repository, then web search, then general knowledge, so the reply gets one retry
         that asks for the search. Only for a bot with source_disclosure.search_before_general_line, a complete
         reply that was not streamed, a provider that gets web search as a tool, searches left this turn, and no
-        disclosure line earlier in the chat (once per chat: this reply's line is removed instead).
+        disclosure line earlier in the plan (once per plan: this reply's line is removed instead).
         """
         cfg = self._disclosure_config(company_bot)
         general = self._line_pattern(cfg.get(SOURCE_DISCLOSURE_GENERAL_LINE)) \

@@ -87,6 +87,10 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
 16. OTHER_PARAMS["source_disclosure"]: the two fixed lines, shown once per
     chat (a repeat is removed), and one retry that asks for a web search
     when the general line comes without one.
+17. OTHER_PARAMS["source_disclosure"]["new_plan_line"]: the opening of the
+    Keep/Discard question (MIP Interruption, already in CONTEXT). A plan
+    started after it gets its own disclosure and web search retry; earlier
+    lines in the chat no longer count. CONTEXT unchanged.
 """
 
 import copy
@@ -1241,7 +1245,10 @@ INTERNET_LINE = ("I couldn't find the answer from my knowledge base, I have look
                  'internet for a relevant solution to your challenge.')
 GENERAL_LINE = ("I couldn't find the answer from my knowledge base, so I have suggested a solution based on general "
                 'good practice for your challenge.')
-assert INTERNET_LINE in CONTEXT and GENERAL_LINE in CONTEXT, 'disclosure lines must match CONTEXT word for word'
+# The opening of the Keep/Discard question (MIP INTERRUPTION): a new plan, with its own disclosure, starts after it.
+NEW_PLAN_LINE = 'It sounds like you want to work on a new plan.'
+assert INTERNET_LINE in CONTEXT and GENERAL_LINE in CONTEXT and NEW_PLAN_LINE in CONTEXT, \
+    'disclosure and new-plan lines must match CONTEXT word for word'
 
 # other_params keys owned by this file (overridden every run); other keys in the row are kept.
 OTHER_PARAMS = {
@@ -1260,12 +1267,14 @@ OTHER_PARAMS = {
     # Every reply ends with respond_to_user (chips); a reply that skips it gets one follow-up call for
     # the chips (base_response_handler._request_chips).
     'require_respond_to_user': True,
-    # The disclosure lines, read by base_response_handler: a line already shown earlier in the chat is
-    # removed from a later reply (one MIP per chat), and the general line sent while web search was
-    # offered and not called gets one retry that asks for the search first.
+    # The disclosure lines, read by base_response_handler: a line already shown earlier in the same plan is
+    # removed from a later reply, and the general line sent while web search was offered and not called gets
+    # one retry that asks for the search first. A plan ends at new_plan_line (the Keep/Discard question):
+    # lines before it don't count for the next plan.
     'source_disclosure': {
         'internet_line': INTERNET_LINE,
         'general_line': GENERAL_LINE,
+        'new_plan_line': NEW_PLAN_LINE,
         'once_per_chat': True,
         'search_before_general_line': True,
     },
