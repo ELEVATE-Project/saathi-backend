@@ -4,9 +4,10 @@ import os
 from django.conf import settings
 from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.constants.constants import WS_EVENT_SESSION_FORBIDDEN
-from chatbot.constants.messages import WS_MSG_SESSION_FORBIDDEN
+from chatbot.constants.constants import WS_EVENT_BOT_NOT_AVAILABLE, WS_EVENT_SESSION_FORBIDDEN
+from chatbot.constants.messages import WS_MSG_BOT_NOT_AVAILABLE, WS_MSG_SESSION_FORBIDDEN
 from chatbot.consumers.async_base_consumer import AsyncBaseConsumer
+from chatbot.services.chat_bot_access import chat_bots
 from chatbot.services.session_ownership import is_session_owner
 from chatbot.models import ChatStatus, ChatSession, Profile, CompanyBot, Voice, VoiceType, CompanyChat, \
     TextConversionType, CompanyBotTypeChoices
@@ -140,7 +141,22 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                     self.channel_name, session_id, self.profile_id, self.route
                 )
 
+                # Only the main bot of an active flow: helper bots the backend calls itself
+                # (title, MIP summary, MIP check-in writer) are not chat bots.
                 self.company_bot = await self.get_company_bot(profile, self.bot_route)
+                if self.company_bot is None:
+                    logger.warning(
+                        '[authenticate] bot_route %r is not a chat bot (profile_id=%s) — closing connection',
+                        self.bot_route, self.profile_id
+                    )
+                    await self.send(text_data=json.dumps({
+                        "msg": WS_MSG_BOT_NOT_AVAILABLE,
+                        "source": "system",
+                        "error": True,
+                        "event": WS_EVENT_BOT_NOT_AVAILABLE
+                    }))
+                    await self.close()
+                    return
 
                 # Create chat session asynchronously (None: the chat belongs to someone else)
                 chat_session, session_created = await self.create_chat_session(
@@ -282,10 +298,14 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
 
     @database_sync_to_async
     def get_company_bot(self, profile, route):
-        if profile and profile.company_id:
-            return CompanyBot.objects.get(company=profile.company, route=route)
-        else:
-            return CompanyBot.objects.get(route=route)
+        """The chat bot at `route`, or None when no such bot is the main bot of an active flow."""
+        bots = chat_bots()
+        try:
+            if profile and profile.company_id:
+                return bots.get(company=profile.company, route=route)
+            return bots.get(route=route)
+        except CompanyBot.DoesNotExist:
+            return None
 
     @database_sync_to_async
     def create_chat_session(self, session_id, profile, company_bot, ip_address, user_id):

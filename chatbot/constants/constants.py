@@ -22,6 +22,9 @@ LOGGER_NAME = 'django'
 # chatbot/services/session_ownership.py. The WebSocket answers a foreign session ID
 # with this system event (message text: chatbot/constants/messages.py) and closes the socket.
 WS_EVENT_SESSION_FORBIDDEN = 'session_forbidden'
+# A client may only open the main bot of an active flow (chatbot/services/chat_bot_access.py).
+# The WebSocket answers any other bot_route with this system event and closes the socket.
+WS_EVENT_BOT_NOT_AVAILABLE = 'bot_not_available'
 # ChatSession fields that decide whose chat it is; set at creation, never changed by a REST update.
 CHAT_SESSION_OWNER_FIELDS = ('session', 'profile', 'user_id', 'company_bot')
 
