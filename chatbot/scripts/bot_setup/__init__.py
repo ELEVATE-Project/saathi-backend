@@ -4,7 +4,8 @@ Bot setup: one independent script per Saathi bot, plus the data each one writes.
 The data modules here are the single source of truth for the Saathi bots. Each
 describes one bot completely:
 - prompt fields and tool schema (PROMPT_FIELDS);
-- owned other_params keys (OTHER_PARAMS);
+- owned other_params keys (OTHER_PARAMS; keys in OTHER_PARAMS_MERGED_KEYS are
+  set sub-key by sub-key, keeping the row's other sub-keys);
 - settings (SETTINGS);
 - languages (LANGUAGES, with an `enabled` flag);
 - voices (VOICES: STT, TTS, translate, transliterate);

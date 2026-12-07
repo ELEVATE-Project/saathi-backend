@@ -8,7 +8,9 @@ way on a fresh database and on an existing one:
 - Language: matched by iso_code; created when missing; never renamed or
   deleted (the table is shared by all bots).
 - CompanyBot: matched by company + route; created, or the prompt fields, tools,
-  owned other_params keys and settings are updated to equal the file.
+  owned other_params keys and settings are updated to equal the file. A key
+  named in OTHER_PARAMS_MERGED_KEYS is set sub-key by sub-key: the file's
+  sub-keys are written, other sub-keys already in the row are kept.
 - Voice (primary rows only): matched by bot + type + language; created or
   updated; fallback rows are never touched.
 - BotVernacular: matched by bot + language; created or updated.
@@ -227,6 +229,28 @@ def enabled_languages(module):
     return [lang['code'] for lang in getattr(module, 'LANGUAGES', ()) if lang.get('enabled', True)]
 
 
+def _merged_keys(module):
+    """OTHER_PARAMS keys the module sets sub-key by sub-key (optional; none by default)."""
+    return frozenset(getattr(module, 'OTHER_PARAMS_MERGED_KEYS', ()))
+
+
+def _merge_other_params(current, owned, merged_keys):
+    """The row's other_params with the file's owned keys written over it.
+
+    An owned key replaces the stored value whole, except a key in merged_keys whose stored value
+    is a dict: there only the file's sub-keys are written and the row's other sub-keys are kept
+    (e.g. per-deployment web_search.max_uses / allowed_domains). Keys the file doesn't own are kept.
+    """
+    merged = dict(current)
+    for key, value in owned.items():
+        stored = current.get(key)
+        if key in merged_keys and isinstance(stored, dict):
+            merged[key] = {**stored, **copy.deepcopy(value)}
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
 # ── validation of the files (no DB) ──────────────────────────────────────────
 
 def validate_bot_module(module):
@@ -271,6 +295,11 @@ def validate_bot_module(module):
             problems.append(f'{route}: tool_context is not JSON-serialisable ({exc})')
     if not isinstance(module.OTHER_PARAMS, dict):
         problems.append(f'{route}: OTHER_PARAMS must be a dict')
+    else:
+        for key in _merged_keys(module):
+            if not isinstance(module.OTHER_PARAMS.get(key), dict):
+                problems.append(f'{route}: OTHER_PARAMS_MERGED_KEYS names {key!r}, which must be a dict in '
+                                f'OTHER_PARAMS')
 
     forbidden = sorted(set(module.SETTINGS) & ({'company', 'route', 'id'} | set(SECRET_FIELDS)))
     if forbidden:
@@ -460,8 +489,7 @@ def plan_bot(ctx):
             fields.append('tool_context')
         if module.OTHER_PARAMS:
             current_params = bot.other_params if isinstance(bot.other_params, dict) else {}
-            merged = dict(current_params)
-            merged.update(copy.deepcopy(module.OTHER_PARAMS))
+            merged = _merge_other_params(current_params, module.OTHER_PARAMS, _merged_keys(module))
             if merged != current_params:
                 diffs.append(_json_diff('other_params', current_params, merged))
                 bot.other_params = merged
@@ -506,8 +534,14 @@ def plan_bot(ctx):
                             f'search_knowledge_base in step with use_vector_service={row.use_vector_service}; '
                             f'check that setting)')
         params = row.other_params if isinstance(row.other_params, dict) else {}
+        merged_keys = _merged_keys(module)
         for key, value in module.OTHER_PARAMS.items():
-            if params.get(key) != value:
+            stored = params.get(key)
+            if key in merged_keys:
+                ok = isinstance(stored, dict) and all(stored.get(k) == v for k, v in value.items())
+            else:
+                ok = stored == value
+            if not ok:
                 problems.append(f'{o.label} other_params.{key} differs from the file after saving')
         for field, value in module.SETTINGS.items():
             if getattr(row, field) != value:

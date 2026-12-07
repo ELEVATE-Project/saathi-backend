@@ -38,6 +38,45 @@ MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP indicator (red dot): {sess
 MIP_INDICATOR_SESSION_KEY = 'session'
 MIP_INDICATOR_SHOW_KEY = 'show'
 
+# ── respond_to_user follow-up (base_response_handler) ───────────────────────
+# CompanyBot.other_params flag: every reply of this bot must end with respond_to_user (chips). A reply that
+# ends in text only then gets one follow-up call that asks for the chips. Set for /saathi-bot by
+# chatbot/scripts/bot_setup/saathi_bot.py OTHER_PARAMS.
+REQUIRE_RESPOND_TO_USER_PARAM = 'require_respond_to_user'
+RESPOND_TO_USER_TOOL_NAME = 'respond_to_user'
+# The follow-up call's last message (sent to the model, never shown to the user).
+CHIPS_FOLLOW_UP_INSTRUCTION = (
+    'Your reply above has been sent to the user. Now call respond_to_user with the chips for that reply. '
+    'Do not write any more text and do not call any other tool.'
+)
+
+# ── Web search tool (base_response_handler) ─────────────────────────────────
+# The gateway runs web search as a server tool; the backend never executes it. These are the names the model
+# sees for it: Anthropic's own tool, and OpenRouter's openrouter:web_search with a non-native engine (e.g. exa).
+# With OpenRouter's native or auto engine the name the model sees is not known, so notes stay generic.
+WEB_SEARCH_TOOL_NAME = 'web_search'
+OPENROUTER_WEB_SEARCH_TOOL_NAME = 'openrouter_web_search'
+WEB_SEARCH_ENGINES_UNKNOWN_NAME = ('native', 'auto')
+# search_knowledge_base calls of one model response that are run (more are dropped).
+MAX_PARALLEL_KB_CALLS = 3
+
+# ── Source disclosure lines (base_response_handler) ─────────────────────────
+# CompanyBot.other_params key, set for /saathi-bot by chatbot/scripts/bot_setup/saathi_bot.py OTHER_PARAMS:
+# {"internet_line": str, "general_line": str, "once_per_chat": bool, "search_before_general_line": bool}
+SOURCE_DISCLOSURE_PARAM = 'source_disclosure'
+SOURCE_DISCLOSURE_INTERNET_LINE = 'internet_line'
+SOURCE_DISCLOSURE_GENERAL_LINE = 'general_line'
+SOURCE_DISCLOSURE_ONCE_PER_CHAT = 'once_per_chat'                # drop a line already shown earlier in the chat
+SOURCE_DISCLOSURE_SEARCH_FIRST = 'search_before_general_line'    # general line with no search → one retry
+# The retry's message to the model after a draft that used the general line without searching (never shown to
+# the user).
+WEB_SEARCH_RETRY_INSTRUCTION = (
+    'This reply was not sent to the user. It says the content is based on general good practice, but web search '
+    'is available in this turn and you did not call it. Call the web search tool now, then write the full reply '
+    'again, following the Source Attribution Rules: use the internet line if you use its results, or the general '
+    'good practice line only if it returned nothing useful. Do not mention this check.'
+)
+
 # ── MIP: download_file tool arguments ────────────────────────────────────────
 # The tool schema is in chatbot/scripts/bot_setup/saathi_bot.py (TOOL_CONTEXT).
 MIP_ARG_TITLE = 'title'
