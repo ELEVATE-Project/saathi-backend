@@ -22,9 +22,9 @@ Callers:
   fixed template (creation.get_start_date_question). It is saved with
   check_in_extra_content, like every check-in, so later asks can see it.
 - The check-in engine (BE-05, not built yet) calls compose_check_in for every
-  question it sends when a chat opens. It translates and saves the text with
-  check_in_extra_content, the same way as the start-date question in
-  common_handler._send_mip_start_date_question.
+  question it sends when a chat opens. It translates the text, saves it with
+  check_in_extra_content, then sends it, the same way as the start-date question in
+  common_handler._send_mip_start_date_question (saved first, so a failed send loses nothing).
 
 The writer gets one user message: TODAY, CHECK-IN, MIP, PREVIOUS CHECK-INS, RECENT
 CONVERSATION. Its prompt names these sections. A conversation that ends with a user

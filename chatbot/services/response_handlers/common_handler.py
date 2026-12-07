@@ -8,7 +8,7 @@ from chatbot.services.response_handlers.base_response_handler import BaseRespons
 from asgiref.sync import async_to_sync
 from chatbot.utils.shiksha_chaupal.date_utils import handle_date_prompt
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import translate_and_send_message
+from chatbot.celery_tasks.handle_message import send_bot_message, translate_and_send_message, translate_bot_message
 from chatbot.utils.audio_provider_utils import text_translate_provider
 from functools import lru_cache
 import logging
@@ -972,23 +972,30 @@ class CommonResponseHandler(BaseResponseHandler):
 
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
-        """Send and save the start-date question as its own bot message, after the download message."""
+        """
+        Save, then send, the start-date question as its own bot message, after the download message.
+
+        Nothing asks the start-date question again later, so it is saved before the live send: the chat
+        shows saved messages when it is opened, so a failed send still leaves the question, its MIP and
+        its indicator in the chat. Translating, saving and sending each fail on their own, without
+        stopping the next step.
+        """
         from chatbot.services.mip.check_in_messages import check_in_extra_content
 
         message, chips = mip_followup.question
+        mip_pk = mip_followup.mip.pk
         # Saved as an ASK_START_DATE check-in, so the later asks see it (check_in_messages.previous_check_ins).
         extra_content = {**check_in_extra_content(mip_followup.mip, MIP_RULE_ASK_START_DATE, chips),
                          **mip_followup.extra}
+
+        translated_message = None
         try:
-            translated_message = translate_and_send_message(
-                accumulated_message=message,
-                current_channel_name=channel_name,
-                current_step_number=chat_session.current_step,
-                finish_reason=FINISH_REASON_STOP,
-                route=language,
-                company_bot=company_bot,
-                extra_content=extra_content,
-            )
+            translated_message, extra_content = translate_bot_message(message, language, company_bot, extra_content)
+        except Exception:
+            logger.exception('[mip] translating the start-date question for MIP %s failed; '
+                             'saving and sending it in English', mip_pk)
+
+        try:
             save_in_company_db(
                 session_id=session_id,
                 profile_id=profile_id,
@@ -1001,7 +1008,14 @@ class CommonResponseHandler(BaseResponseHandler):
                 other_params={EXTRA_CONTENT_KEY: extra_content},
             )
         except Exception:
-            logger.exception('[mip] sending the start-date question for MIP %s failed', mip_followup.mip.pk)
+            logger.exception('[mip] saving the start-date question for MIP %s failed', mip_pk)
+
+        try:
+            send_bot_message(channel_name, translated_message or message, FINISH_REASON_STOP,
+                             chat_session.current_step, extra_content)
+        except Exception:
+            logger.exception('[mip] sending the start-date question for MIP %s failed; '
+                             'the chat shows the saved question when it is opened again', mip_pk)
 
     def _handle_freeflow_function_call(self, response, chat_session, chunks, **kwargs):
         """Handle function calls for FREE_FLOW bots (like download_file)"""
@@ -1154,13 +1168,13 @@ class CommonResponseHandler(BaseResponseHandler):
                 bot_message = arguments.get('bot_message', f"Your file '{filename}' is ready to download.")
                 extra_content_to_send = {'download': download}
                 if mip_followup:
+                    # The MIP and the chat's red dot go on the download message too, so they
+                    # don't depend on the start-date question being delivered.
+                    extra_content_to_send.update(mip_followup.extra)
                     if mip_followup.question:
                         # The start-date question follows as its own message, so the
                         # download message is only the fixed confirmation.
                         bot_message = MIP_READY_MESSAGE
-                    else:
-                        # No ASK_START_DATE rule: still switch the chat's red dot on.
-                        extra_content_to_send.update(mip_followup.extra)
 
             preamble_already_sent = (kwargs.get('llm_extra_content') or {}).get('_text_streamed_to_ws', False)
             if preamble_already_sent:
