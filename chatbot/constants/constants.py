@@ -42,9 +42,20 @@ LLM_ROLE_SYSTEM = 'system'           # role of the system prompt
 EXTRA_CONTENT_KEY = 'extra_content'  # CompanyChat.other_params key that holds the extra_content
 QUICK_REPLY_CHIPS_KEY = 'quick_reply_chips'
 MIP_IDS_KEY = 'mip_ids'
-MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP indicator (red dot): {session, show}
+MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP tag in the sidebar: {session, tag}
 MIP_INDICATOR_SESSION_KEY = 'session'
-MIP_INDICATOR_SHOW_KEY = 'show'
+MIP_INDICATOR_TAG_KEY = 'tag'  # one of the MIP_TAG_* values below, or None (no tag)
+
+# The chat's MIP tag in the sidebar (GET /api/chatsession/ mip_tag, and mip_indicator.tag).
+# Which MIP state shows which tag: services/mip/indicator.py mip_tag().
+MIP_TAG_GENERATED = 'GENERATED'
+MIP_TAG_IN_PROGRESS = 'IN_PROGRESS'
+MIP_TAG_COMPLETED = 'COMPLETED'
+MIP_TAG_STORY_GENERATED = 'STORY_GENERATED'
+# Queryset annotations behind mip_tag: the chat's latest MIP, its status and its story's status.
+MIP_LATEST_ID_ANNOTATION = 'latest_mip_id'
+MIP_LATEST_STATUS_ANNOTATION = 'latest_mip_status'
+MIP_LATEST_STORY_STATUS_ANNOTATION = 'latest_mip_story_status'
 
 # ── respond_to_user follow-up (base_response_handler) ───────────────────────
 # CompanyBot.other_params flag: every reply of this bot must end with respond_to_user (chips). A reply that
@@ -116,6 +127,10 @@ MIP_MAX_PER_CHAT_KEY = 'max_per_chat'
 MIP_HISTORY_REASON_CREATED = 'MIP generated'            # simple_history change reason
 MIP_HISTORY_REASON_ADMIN_EDITED = 'Edited in admin'      # change reason of a superuser's admin edit
 MIP_HISTORY_REASON_ADMIN_ADDED = 'Added in admin'        # change reason of a check-in rule added in admin
+MIP_HISTORY_REASON_CHECK_IN_ASKED = 'Check-in asked'                # check_in_engine.record_check_in_ask
+MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off
+MIP_HISTORY_REASON_START_DATE_SET = 'user set start date'           # start_date.save_start_date, first date
+MIP_HISTORY_REASON_START_DATE_CHANGED = 'user changed start date'   # start_date.save_start_date, later changes
 MIP_READY_MESSAGE = 'Your plan is ready to download.'   # download message of a complete MIP
 
 # Plan length (MipDetails.duration_days).
@@ -146,6 +161,12 @@ MIP_RULE_ASK_START_DATE = 'ASK_START_DATE'
 MIP_RULE_PLACEHOLDER_TITLE = 'title'
 MIP_RULE_PLACEHOLDER_START_DATE = 'start_date'
 MIP_RULE_PLACEHOLDER_END_DATE = 'end_date'
+
+# ── MIP start date (chatbot/services/mip/start_date.py) ──────────────────────
+# Why a start date was refused; the bot's reply for each is in messages.py.
+MIP_START_DATE_REFUSED_COMPLETED = 'MIP_COMPLETED'               # the MIP is completed: the start date is final
+MIP_START_DATE_REFUSED_INVALID = 'INVALID_DATE'                  # no date, or not a real date
+MIP_START_DATE_REFUSED_BEFORE_CREATION = 'BEFORE_CREATION_DATE'  # earlier than the day the MIP was generated
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).

@@ -1,7 +1,7 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
 from chatbot.constants.constants import (
     EXTRA_CONTENT_KEY, FINISH_REASON_STOP, INITIATED_BY_AI, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY,
-    MIP_INDICATOR_KEY, MIP_INDICATOR_SESSION_KEY, MIP_INDICATOR_SHOW_KEY, MIP_READY_MESSAGE, MIP_RULE_ASK_START_DATE,
+    MIP_READY_MESSAGE,
 )
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
@@ -928,15 +928,25 @@ class CommonResponseHandler(BaseResponseHandler):
     def _save_mip_if_complete(self, *, arguments, chat_session, company_bot, profile_id, flow_name,
                               session_id, language, pdf_url, docx_url):
         """
-        Save the MIP for a complete plan download (BE-03a) and work out the
-        start-date question. Returns None when no MIP was created (knowledge
-        download, partial plan, a file missing, or the chat's MIP limit reached),
-        else a MipFollowup(mip, question=(message, chips) or None, extra={...}).
+        Save the MIP for a complete plan download (BE-03a) with its first question, ASK_START_DATE
+        due today, and claim that first ask through the check-in engine (BE-03b). Returns None when
+        no MIP was created (knowledge download, partial plan, a file missing, or the chat's MIP
+        limit reached), else a MipFollowup(mip, question=(message, chips) or None, extra={...},
+        check_in=rule code).
+
+        The ask is claimed (recorded) right after creation, before the download message and the
+        question go out: the next question moves to tomorrow, so nothing else (the chat-open
+        sender, on a reconnect) can ask it again today. If the claim fails, the question is still
+        sent; if it returns None, the question was already asked and is not sent again.
         """
+        from django.utils import timezone
+
         from chatbot.models.company_models import Flow
+        from chatbot.services.mip.check_in_engine import record_check_in_ask
         from chatbot.services.mip.creation import (
-            MipFollowup, build_mip_content, create_mip_from_download, get_start_date_question, is_mip_download,
+            MipFollowup, build_mip_content, create_mip_from_download, first_question, is_mip_download,
         )
+        from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
 
         if not is_mip_download(arguments):
             return None
@@ -949,43 +959,62 @@ class CommonResponseHandler(BaseResponseHandler):
             logger.info('[mip] plan not complete (%s); MIP not saved', reason)
             return None
 
+        now = timezone.now()   # one clock read for creation and the claim, so both see the same day
+        flow = Flow.objects.filter(flow_route=flow_name).first() if flow_name else None
         mip = create_mip_from_download(
             chat_session=chat_session, profile_id=profile_id, company_bot=company_bot,
             content=content, files={MIP_FILE_PDF: pdf_url, MIP_FILE_DOCX: docx_url}, language=language,
+            flow=flow, now=now,
         )
         if mip is None:
             return None
 
-        flow = Flow.objects.filter(flow_route=flow_name).first() if flow_name else None
-        question = get_start_date_question(flow, mip.title)
-        if question is None:
+        rule = mip.next_check_in_rule
+        question = first_question(rule, mip.title)
+        if rule is None:
             logger.error('[mip] no active ASK_START_DATE rule for flow %r; MIP %s created without the '
                          'start-date question (run the sync_saathi_bot script)', flow_name, mip.pk)
+        elif question is None:
+            logger.error('[mip] check-in rule %s of flow %r has an empty message; MIP %s created without the '
+                         'start-date question', rule.code, flow_name, mip.pk)
+        else:
+            try:
+                claimed = record_check_in_ask(mip.pk, rule.code, now=now)
+                if claimed is None:
+                    logger.info('[mip] start-date question for MIP %s was already asked; not sent again', mip.pk)
+                    question = None
+                else:
+                    mip = claimed
+            except Exception:
+                logger.exception('[mip] recording the start-date ask for MIP %s failed; '
+                                 'sending the question anyway', mip.pk)
         return MipFollowup(
             mip=mip,
             question=question,
             extra={
                 MIP_IDS_KEY: [mip.pk],
-                MIP_INDICATOR_KEY: {MIP_INDICATOR_SESSION_KEY: session_id, MIP_INDICATOR_SHOW_KEY: True},
+                **mip_indicator_extra(session_id, mip_tag(mip.status)),
             },
+            check_in=rule.code if rule is not None else None,
         )
 
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
         """
         Save, then send, the start-date question as its own bot message, after the download message.
+        Its ask was already claimed (recorded) when the MIP was saved (_save_mip_if_complete).
 
-        Nothing asks the start-date question again later, so it is saved before the live send: the chat
-        shows saved messages when it is opened, so a failed send still leaves the question, its MIP and
-        its indicator in the chat. Translating, saving and sending each fail on their own, without
-        stopping the next step.
+        It is saved before the live send: the chat shows saved messages when it is opened, so a failed
+        send still leaves the question, its MIP and its indicator in the chat. Translating, saving and
+        sending each fail on their own, without stopping the next step. If all fail, the ask still
+        counts, and the next day's reminder (written by the check-in writer) asks again.
         """
         from chatbot.services.mip.check_in_messages import check_in_extra_content
 
         message, chips = mip_followup.question
         mip_pk = mip_followup.mip.pk
-        # Saved as an ASK_START_DATE check-in, so the later asks see it (check_in_messages.previous_check_ins).
-        extra_content = {**check_in_extra_content(mip_followup.mip, MIP_RULE_ASK_START_DATE, chips),
+        # Saved as a check-in of its rule (ASK_START_DATE), so later asks see it (check_in_messages.previous_check_ins).
+        extra_content = {**check_in_extra_content(mip_followup.mip, mip_followup.check_in, chips),
                          **mip_followup.extra}
 
         translated_message = None
@@ -1168,8 +1197,8 @@ class CommonResponseHandler(BaseResponseHandler):
                 bot_message = arguments.get('bot_message', f"Your file '{filename}' is ready to download.")
                 extra_content_to_send = {'download': download}
                 if mip_followup:
-                    # The MIP and the chat's red dot go on the download message too, so they
-                    # don't depend on the start-date question being delivered.
+                    # The MIP and the chat's sidebar tag go on the download message too, so
+                    # they don't depend on the start-date question being delivered.
                     extra_content_to_send.update(mip_followup.extra)
                     if mip_followup.question:
                         # The start-date question follows as its own message, so the

@@ -20,8 +20,15 @@ WS_MSG_BOT_NOT_AVAILABLE = 'This chat is not available. Please reload the page a
 ADMIN_MSG_MIP_RULE_SYNC_NOTE = (
     'Rules whose code is in chatbot/scripts/bot_setup/mip_check_in_rules.py are rewritten by the next '
     'sync_saathi_bot.py --apply, so change those there. A rule with any other code is kept as it is. '
-    'Today the code reads only ASK_START_DATE; the other rules are for the check-in engine.'
+    'The check-in engine schedules every active rule; a change applies from each MIP\'s next question or event.'
 )
+
+# ── MIP start date: replies the bot relays when a start date is refused (chatbot/services/mip/start_date.py) ──
+MIP_MSG_START_DATE_COMPLETED = 'This MIP is already completed, so its start date can no longer be changed.'
+MIP_MSG_START_DATE_INVALID = ("That doesn't look like a date I can use. Please share the start date, "
+                              'for example 12 November 2026.')
+MIP_MSG_START_DATE_BEFORE_CREATION = ("The start date can't be before {created_on}, the day this MIP was made. "
+                                      'Please share a date on or after it.')
 ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER = 'The message has a broken placeholder: {error}.'
 ADMIN_MSG_MIP_RULE_UNKNOWN_PLACEHOLDER = 'Placeholders {unknown} are not allowed. Use only {allowed}.'
 ADMIN_MSG_MIP_RULE_CHIPS = 'Quick-reply chips must be a list of non-empty strings, e.g. ["Yes", "Not yet"].'
