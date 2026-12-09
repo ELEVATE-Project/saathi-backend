@@ -18,11 +18,13 @@ The data modules are:
     saathi_media_templates.py  the `saathi` flow's MIP_PDF / MIP_DOCX (files in media/)
     saathi_profile_bot.py      /saathi-profile + flow `saathi_profile`
     mip_summary_bot.py         /saathi-mip-summary
+    mip_check_in_bot.py        /saathi-mip-check-in (writes the MIP check-in messages)
     saathi_title_bot.py        /saathi-title
 
 One script per bot writes its data into the database:
     sync_saathi_title_bot.py        /saathi-title
     sync_saathi_mip_summary_bot.py  /saathi-mip-summary
+    sync_saathi_mip_check_in_bot.py /saathi-mip-check-in
     sync_saathi_profile_bot.py      /saathi-profile, flow saathi_profile
     sync_saathi_bot.py              /saathi-bot, flow saathi, check-in rules, media templates
 
@@ -32,7 +34,8 @@ The scripts work the same way on a fresh database and on an existing one:
 - they leave unchanged rows untouched, so no history row is written for them.
 
 Fresh install: run them in the order above. The `saathi` flow links the title
-and story bots by route.
+and story bots by route; the Saathi bot names the check-in writer by route in
+other_params.mip.check_in_bot_route.
 
 The shared logic is in engine.py. The pure comparison helpers are in compare.py.
 

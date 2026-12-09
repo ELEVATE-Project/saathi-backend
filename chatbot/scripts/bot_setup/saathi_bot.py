@@ -95,6 +95,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     description): "[challenge], [school or organisation]", with no
     "Improvement Plan" / "MIP" label. It becomes Mip.title and fills {title}
     in the check-in messages; build_mip_content also removes a leading label.
+19. OTHER_PARAMS["mip"]["check_in_bot_route"]: the bot that writes the MIP
+    check-in messages (/saathi-mip-check-in, mip_check_in_bot.py), so a
+    repeated check-in is phrased for the moment. Prompt and tools unchanged.
 """
 
 import copy
@@ -1261,6 +1264,9 @@ OTHER_PARAMS = {
         'max_per_chat': 1,              # MIPs allowed in one chat; the download handler enforces it
         'on_limit': 'NEW_CHAT_BUTTON',  # NEW_CHAT_BUTTON or MESSAGE (used by suggest_new_chat, BE-07)
         'story_provider': 'MITRA',      # active improvement-story provider (BE-14)
+        # Bot that writes the check-in messages (chatbot/services/mip/check_in_messages.py); without it,
+        # or if it can't be reached, the rule's template is sent.
+        'check_in_bot_route': '/saathi-mip-check-in',
     },
     # OpenRouter web search engine (llm_gateway.build_web_search_tool). 'exa' returns every result
     # as an annotation, so web sources show even when the reply doesn't quote them; 'native' does not.
