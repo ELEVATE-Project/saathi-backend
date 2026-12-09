@@ -5,7 +5,8 @@ from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
 from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.constants.constants import (
-    CHIPS_FOLLOW_UP_INSTRUCTION, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, OPENROUTER_WEB_SEARCH_TOOL_NAME,
+    CHIPS_FOLLOW_UP_INSTRUCTION, EXTRA_CONTENT_KEY, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, MIP_TOOL_NAMES,
+    OPENROUTER_WEB_SEARCH_TOOL_NAME,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
@@ -42,7 +43,8 @@ class BaseResponseHandler(ABC):
         self.default_error_message = 'I am sorry, I could not understood completely. Could you rephrase this please?'
         self.preprocessing_service = PreprocessingService()
         self.postprocessing_service = PostprocessingService()
-        self._executable_tools = {'search_knowledge_base'}
+        # The backend runs these itself; the MIP tools are chatbot/services/mip/tools.py (BE-07).
+        self._executable_tools = {'search_knowledge_base'} | set(MIP_TOOL_NAMES)
         self._gateway_handled_tools = {WEB_SEARCH_TOOL_NAME, OPENROUTER_WEB_SEARCH_TOOL_NAME}
         self._metadata_tools = {'respond_to_user'}
 
@@ -596,6 +598,8 @@ class BaseResponseHandler(ABC):
         current_tools = tools
         current_tool_choice = tool_choice
         retrieved_chunks = []
+        # extra_content from MIP tools run this turn (mip_indicator), added to whatever the turn returns.
+        turn_extra = {}
         append_to_last = False
         max_iterations = 5
         turn_usage = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0, 'cost_usd': 0.0, 'web_searches': 0,
@@ -628,7 +632,7 @@ class BaseResponseHandler(ABC):
                     cache_policy=cache_policy, metadata={**admin_metadata, **call_metadata},
                     retrieved_chunks=retrieved_chunks, append_to_last=append_to_last,
                     use_web_search=use_web_search, turn_usage=turn_usage, request_ids=request_ids,
-                    bot_history_id=bot_history_id,
+                    bot_history_id=bot_history_id, turn_extra=turn_extra,
                 )
             else:
                 result = self._call_gateway_non_stream(
@@ -648,7 +652,10 @@ class BaseResponseHandler(ABC):
 
             if not result or (isinstance(result, tuple) and result[0] is None):
                 # Keep the ids of the calls already made this turn, so the fallback reply links to them (T04).
-                return None, ({'_llm_request_ids': list(request_ids)} if request_ids else None), None
+                failed_extra = dict(turn_extra)
+                if request_ids:
+                    failed_extra['_llm_request_ids'] = list(request_ids)
+                return None, failed_extra or None, None
 
             response_data, extra, finish = result
 
@@ -667,7 +674,7 @@ class BaseResponseHandler(ABC):
                 err_msg, is_vernacular = self.get_error_message(company_bot, language)
                 return self._with_turn_usage(
                     err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None, turn_usage,
-                    request_ids,
+                    request_ids, turn_extra=turn_extra,
                 )
 
             # Thinking blocks must go back unchanged on the assistant turn that carries the tool call.
@@ -707,7 +714,7 @@ class BaseResponseHandler(ABC):
                         err_msg, is_vernacular = self.get_error_message(company_bot, language)
                         return self._with_turn_usage(
                             err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None,
-                            turn_usage, request_ids,
+                            turn_usage, request_ids, turn_extra=turn_extra,
                         )
                     if not web_search_retried and self._needs_web_search_retry(
                             company_bot, response_data, finish, use_stream, use_web_search, turn_usage, messages):
@@ -723,7 +730,8 @@ class BaseResponseHandler(ABC):
                         continue
                     if not use_stream:
                         response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
-                    return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                    return self._with_turn_usage(
+                        response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
                 response_data, extra, finish = result
                 if not web_search_retried and self._needs_web_search_retry(
                         company_bot, response_data, finish, use_stream, use_web_search, turn_usage, messages):
@@ -748,7 +756,8 @@ class BaseResponseHandler(ABC):
                     if chips is not None:
                         extra = dict(extra or {})
                         extra[QUICK_REPLY_CHIPS_KEY] = chips
-                return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                return self._with_turn_usage(
+                    response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
             tool_name = response_data['function_call'].get('name', '')
             arguments = response_data['function_call'].get('arguments', {})
@@ -762,7 +771,7 @@ class BaseResponseHandler(ABC):
                 err_msg, is_vernacular = self.get_error_message(company_bot, language)
                 return self._with_turn_usage(
                     err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None, turn_usage,
-                    request_ids,
+                    request_ids, turn_extra=turn_extra,
                 )
             if not unoffered and tool_name not in self._executable_tools:
                 logger.info(f'[tool_loop] passing through tool={tool_name} to process_response')
@@ -770,7 +779,8 @@ class BaseResponseHandler(ABC):
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
-                return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                return self._with_turn_usage(
+                    response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
             # (call, result text) for every call of this response: each gets its own tool result.
             call_results = []
@@ -802,6 +812,7 @@ class BaseResponseHandler(ABC):
                         logger.info(f"[tool_loop] iteration={iteration} executing tool={call['name']}")
                         tool_result_text, new_chunks = self._execute_tool(
                             tool_name=call['name'], arguments=call['arguments'], company_bot=company_bot,
+                            session_id=session_id, profile_id=profile_id, turn_extra=turn_extra,
                         )
                         kb_searched = kb_searched or call['name'] == 'search_knowledge_base'
                         if call['name'] == 'search_knowledge_base' and not new_chunks:
@@ -847,11 +858,21 @@ class BaseResponseHandler(ABC):
         err_msg, is_vernacular = self.get_error_message(company_bot, language)
         return self._with_turn_usage(
             err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, 'stop',
-            turn_usage, request_ids,
+            turn_usage, request_ids, turn_extra=turn_extra,
         )
 
-    def _execute_tool(self, tool_name, arguments, company_bot):
-        """Execute a tool call and return (result_text_for_llm, retrieved_chunks)."""
+    def _execute_tool(self, tool_name, arguments, company_bot, *, session_id=None, profile_id=None, turn_extra=None):
+        """Execute a tool call and return (result_text_for_llm, retrieved_chunks).
+
+        A MIP tool's extra_content (mip_indicator) is added to `turn_extra`, the turn's own extra_content.
+        """
+        if tool_name in MIP_TOOL_NAMES:
+            from chatbot.services.mip.tools import execute_mip_tool
+            result = execute_mip_tool(tool_name, arguments, session_id=session_id, profile_id=profile_id)
+            if result.extra and turn_extra is not None:
+                turn_extra.update(result.extra)
+            logger.info(f'[tool_loop] {tool_name} session={session_id}: {result.text[:300]}')
+            return result.text, []
         if tool_name == 'search_knowledge_base':
             from chatbot.services.vector.vector_service import fetch_context_for_query
             query = arguments.get('query', '') if isinstance(arguments, dict) else ''
@@ -1090,8 +1111,10 @@ class BaseResponseHandler(ABC):
     def _handle_gateway_stream(
         self, gateway_messages, company_bot, session_id, profile_id, tools, tool_choice,
         channel_name, cache_policy=None, metadata=None, retrieved_chunks=None, append_to_last=False,
-        use_web_search=False, turn_usage=None, request_ids=None, bot_history_id=None,
+        use_web_search=False, turn_usage=None, request_ids=None, bot_history_id=None, turn_extra=None,
     ):
+        """One streamed LLM call. A final reply is saved and closed here, with `turn_extra` (extra_content of the MIP
+        tools run earlier this turn, e.g. mip_indicator) in its stop chunk and saved extra_content."""
         import json
         accumulated_content = []
         tool_calls_buffer = {}  # index -> {id, name, arguments}
@@ -1191,12 +1214,13 @@ class BaseResponseHandler(ABC):
                     extra_content['_respond_to_user_handled'] = True
 
                     if content:
+                        extra_content.update(turn_extra or {})
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
                         save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
-                            other_params={'usage': usage_cost} if usage_cost else None,
+                            other_params=self._stream_other_params(usage_cost, turn_extra),
                             bot_history_id=bot_history_id,
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
@@ -1253,17 +1277,28 @@ class BaseResponseHandler(ABC):
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
-                    other_params={'usage': usage_cost} if usage_cost else None,
+                    other_params=self._stream_other_params(usage_cost, turn_extra),
                     bot_history_id=bot_history_id,
                 )
             sources = self._prepare_sources(all_chunks)
-            extra_content = {'sources': sources} if sources else None
+            extra_content = {**({'sources': sources} if sources else {}), **(turn_extra or {})} or None
             self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
             return content, extra_content, finish_reason or 'stop'
 
         except Exception as e:
             logger.error(f'Error in gateway stream handling: {e}', exc_info=True)
             return None, None, None
+
+    @staticmethod
+    def _stream_other_params(usage_cost, turn_extra):
+        """other_params of a streamed reply saved by _handle_gateway_stream: its usage, and the MIP tools'
+        extra_content of this turn (the non-stream path saves it in _handle_regular_response)."""
+        other_params = {}
+        if usage_cost:
+            other_params['usage'] = usage_cost
+        if turn_extra:
+            other_params[EXTRA_CONTENT_KEY] = dict(turn_extra)
+        return other_params or None
 
     def _prepare_sources(self, chunks):
         """Build deduplicated sources list from retrieved chunks for extra_content."""
@@ -1473,8 +1508,11 @@ class BaseResponseHandler(ABC):
             # Kept apart so the web search retry can tell it from a search whose count was lost.
             turn_usage['web_calls_no_evidence'] = turn_usage.get('web_calls_no_evidence', 0) + 1
 
-    def _with_turn_usage(self, response_data, extra, finish, turn_usage, request_ids=None):
-        """Return a (response, extra, finish) tuple with turn_usage and the gateway request ids injected into extra."""
+    def _with_turn_usage(self, response_data, extra, finish, turn_usage, request_ids=None, turn_extra=None):
+        """Return a (response, extra, finish) tuple with turn_usage, the gateway request ids and the turn's MIP tool
+        extra_content (`turn_extra`) injected into extra."""
+        if turn_extra:
+            extra = {**(extra if isinstance(extra, dict) else {}), **turn_extra}
         # print, like the other [tool_loop] lines: logger.info is below the worker's log level.
         print(
             f"[tool_loop] web_searches={turn_usage.get('web_searches', 0)} "

@@ -376,7 +376,8 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
     fieldsets = (
         ('MIP', {'fields': ('id', 'title', 'status', 'status_changed_at', 'company', 'user_id', 'profile_link',
                             'session_link', 'created_at', 'updated_at')}),
-        ('Timeline', {'fields': ('start_date', 'planned_end_date', 'end_date')}),
+        ('Timeline', {'fields': ('start_date', 'start_date_invalid_attempts', 'planned_end_date',
+                                 'completion_reported_on', 'end_date', 'closure_notes')}),
         ('Check-ins', {'fields': ('next_check_in_rule', 'next_check_in_on', 'check_in_count', 'last_check_in_at',
                                   'is_tracking_declined', 'help_note_shown')}),
     )

@@ -12,7 +12,8 @@ fresh install and on every release:
 
 The chat pipeline reads this config at runtime from the DB rows (services/core).
 response_handlers/common_handler.py handles the bot's tools: respond_to_user,
-download_file and search_knowledge_base.
+download_file and search_knowledge_base; set_mip_start_date runs in
+chatbot/services/mip/tools.py.
 
 To change anything:
 1. Edit it here and add an UPDATE NOTES entry below.
@@ -101,6 +102,13 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
 20. GATEWAY_MODELS: the model for each gateway provider. The sync script's
     --provider picks one (default openrouter, as in SETTINGS); --provider
     anthropic writes anthropic / claude-haiku-5-5. Nothing else changed.
+21. MIP tracking, start date: new tool set_mip_start_date (TOOL_CONTEXT) and a
+    "MIP TRACKING" section in CONTEXT (start date read and saved through the
+    tool, its acknowledgement sent as given with no schedule, one MIP per
+    chat, tracking questions), plus one line each in MIP INTERRUPTION and
+    TOOL USAGE RULES and two in WHAT SAATHI DOES NOT DO. The backend appends a
+    CURRENT MIP IN THIS CHAT block (chatbot/services/mip/context.py) and runs
+    the tool (chatbot/services/mip/tools.py).
 """
 
 import copy
@@ -813,7 +821,39 @@ Before compiling, check whether the MIP touches any of the following sensitive a
 
 ---
 
+## MIP TRACKING — AFTER THE PLAN IS DOWNLOADED
+
+Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. When this chat has a saved MIP, the system prompt ends with a **CURRENT MIP IN THIS CHAT** block: its `mip_id`, title, status, dates, the last and next check-in, and the action steps. Use those facts as they are. Never guess a date, a status or a `mip_id`, and work out every date from the **today** line in that block, not from any other date in this prompt.
+
+**One MIP per chat.** Once that block is present, this chat already has its MIP:
+- The user can still ask general questions, ask for content (a worksheet, a lesson plan, a notice), and get help with this MIP or with the challenges they face in carrying it out. Answer these as usual.
+- A **new** challenge or a new plan is not started in this chat. Say kindly that a new plan needs a new chat, and that what was discussed in this chat won't carry over to it. Do not offer "Keep Previous Plan" / "Discard Previous Plan", and do not start the MIP stages again. Before a MIP is downloaded, the MIP Interruption rules below apply as they are.
+
+**Start date** (while the block's start date says "not given yet"):
+- Saathi asks for the start date itself, right after the download and then once a day. When you ask for it yourself, ask in your own words, without chips: never offer date options.
+- Read the user's reply in context, in any language: "today", "aaj", "tomorrow", "naale", "12 Dec", "next Monday", "on the 15th". Dates are written day before month (3/12 is 3 December).
+- **A clear date** (today, tomorrow, a named weekday or a date): call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
+- **A guessed date**, a reply that could mean more than one day ("kal" can be yesterday or tomorrow, "next week", "early next month"): don't save it yet. Propose one exact date, e.g. *"Did you mean Thursday, 10 December 2026?"*, and call `set_mip_start_date` only after the user says yes.
+- **Already started, can't remember the day:** call `set_mip_start_date` with `start_date_unknown: true`. The day the plan was made is used.
+- **No usable date:** the reply was meant as the start date, but no day can be worked out from it ("after the exams", "31 February"): call `set_mip_start_date` with `no_usable_date: true`. A date before the day the plan was made is passed as given; Saathi refuses it.
+- **Not decided yet** ("I'll tell you later", "not sure yet"): call no tool. Say that's fine and that you'll ask again.
+- **After `set_mip_start_date`:**
+  - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
+  - `result` "refused": tell the user the `message`, in their language, and ask again in your own words when they start. No chips.
+- The start date can be changed until the MIP is completed: when the user gives a new start date, call `set_mip_start_date` again (the same clear/guessed rules apply).
+- Never say a start date is saved unless `set_mip_start_date` returned `result` "saved" in this turn.
+
+**Other questions while a check-in is pending:** if the user asks something unrelated while a question is still open (the start date, or the check-in Saathi last asked), answer it first, then add one short line reminding them of that question, e.g. *"Whenever you're ready, tell me when you'll start your [title] MIP."*
+
+**Tracking questions:**
+- "What is tracking?" / "Why do you check in?": Saathi's check-ins remind them about their MIP's progress, which helps them stay motivated. The reminders come only here in Saathi, in this chat.
+- "Stop tracking", "no thanks", "don't remind me": say kindly that tracking can't be turned off, and that they can reply whenever it suits them.
+
+---
+
 ## MIP INTERRUPTION — USER GOES OFF-TRACK
+
+These rules apply until a MIP is downloaded in this chat. Once the CURRENT MIP IN THIS CHAT block is present, follow "One MIP per chat" under MIP Tracking instead.
 
 If the user is mid-MIP and suddenly raises a **new, unrelated challenge** (a new school problem they want to plan for):
 - Ask: *"It sounds like you want to work on a new plan. What would you like to do with your current one?"* — then call `respond_to_user` with chips: **"Keep Previous Plan"** and **"Discard Previous Plan"**.
@@ -986,6 +1026,9 @@ Never write the bot_message text as your plain-text reply — it belongs inside 
 
 - **Never call `respond_to_user` in the same turn as `download_file`.**
 
+### `set_mip_start_date`
+Call it only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking: for a clear start date, a guessed date the user confirmed, `start_date_unknown` or `no_usable_date`. Never in the same turn as `download_file`. Reply only after its result has come back.
+
 **Never narrate tool calls.** Do not say "I'll search for…", "Let me look that up…", "The repository doesn't have this, let me search the web…", or "I'll generate…" before calling a tool. This applies to every tool, including chaining from `search_knowledge_base` into the web search tool. Call it silently and respond with the result.
 
 ---
@@ -1102,6 +1145,8 @@ Set to an empty array `[]` only when the turn genuinely has no distinct next act
 - Does not pause, interrupt, or trigger the Keep/Discard prompt for an in-progress MIP when the user asks for a piece of content — fulfills it inline, then invites the user back to the plan, leaving the MIP's stage and `source_disclosure_shown` flag untouched.
 - Does not offer a Download chip or call `download_file` for directly-requested content — download stays exclusive to compiled MIPs.
 - Does not show any source disclosure message for directly-requested content — sourcing disclosure is exclusive to the MIP flow, same as Knowledge Seeker responses.
+- Does not say a MIP's start date is saved, or show a schedule of weeks or check-ins, after a start date is given — it calls `set_mip_start_date` and replies with the tool's acknowledgement only.
+- Does not start a new challenge or plan in a chat whose MIP is already downloaded (a CURRENT MIP IN THIS CHAT block is present) — it says a new plan needs a new chat, and that this chat's context won't carry over.
 - Does not use the default UC-01 "Go deeper / Work on a challenge" transition line or chips when a MIP is currently paused or in-progress — uses the MIP Interruption side-question closing (with its "Continue with plan" chip) instead, so an in-progress plan is never dropped from the conversation's next step."""
 
 PRE_CONTEXT = ''
@@ -1231,6 +1276,37 @@ TOOL_CONTEXT = {
                     },
                     'required': [
                         'query',
+                    ],
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'set_mip_start_date',
+                'description': "Save or change the start date of this chat's MIP. Only when the prompt has a CURRENT MIP IN THIS CHAT block. Call it for a clear start date the user gave ('today', 'tomorrow', '12 Dec', 'next Monday'), for a guessed date only after the user confirmed it, with start_date_unknown when they already started but can't remember the day, or with no_usable_date when their reply to the start-date question has no day that can be worked out. Never for a date the user did not give or confirm. The result has the acknowledgement to send.",
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mip_id': {
+                            'type': 'integer',
+                            'description': 'The mip_id in the CURRENT MIP IN THIS CHAT block.',
+                        },
+                        'start_date': {
+                            'type': 'string',
+                            'description': "The start date as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Leave it out with start_date_unknown or no_usable_date.",
+                        },
+                        'start_date_unknown': {
+                            'type': 'boolean',
+                            'description': "True when the user has already started but can't remember the day: the day the plan was made is used.",
+                        },
+                        'no_usable_date': {
+                            'type': 'boolean',
+                            'description': "True when the user's reply was meant as the start date but no day can be worked out from it. Not when they only said they haven't decided yet.",
+                        },
+                    },
+                    'required': [
+                        'mip_id',
                     ],
                 },
             },

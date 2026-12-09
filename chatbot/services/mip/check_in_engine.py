@@ -317,7 +317,7 @@ def load_state(mip, *, today, asks=None):
         start_date=mip.start_date,
         duration_days=details.duration_days if details is not None else None,
         planned_end_date=mip.planned_end_date,
-        completion_reported_on=getattr(mip, 'completion_reported_on', None),   # column added with BE-07
+        completion_reported_on=mip.completion_reported_on,
         completed_on=_local_day(mip.status_changed_at) if mip.status == MipStatus.COMPLETED else None,
         story_status=story_status,
         story_left_on=_local_day(story.updated_at) if story_status == MipStoryStatus.IN_PROGRESS else None,

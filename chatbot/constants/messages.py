@@ -29,6 +29,21 @@ MIP_MSG_START_DATE_INVALID = ("That doesn't look like a date I can use. Please s
                               'for example 12 November 2026.')
 MIP_MSG_START_DATE_BEFORE_CREATION = ("The start date can't be before {created_on}, the day this MIP was made. "
                                       'Please share a date on or after it.')
+# ── MIP start date: the acknowledgement the bot relays once a start date is saved (chatbot/services/mip/tools.py) ──
+# {title} is Mip.title, {start_date} the date written out ("9 December 2026").
+MIP_MSG_START_DATE_SET = "Got it! Your {title} MIP starts {start_date}. I'll check in with you from here."
+MIP_MSG_START_DATE_SET_PAST = "Got it! Your {title} MIP started {start_date}. I'll check in with you from here."
+MIP_MSG_START_DATE_UNKNOWN = ("Got it! Your {title} MIP started {start_date}, the day it was made. "
+                              "I'll check in with you from here.")
+MIP_MSG_START_DATE_CHANGED = ("Got it! The start date of your {title} MIP is now {start_date}. "
+                              "I'll check in with you from here.")
+MIP_MSG_START_DATE_DEFAULTED = ("I couldn't get a start date I can use, so your {title} MIP starts {start_date}, "
+                                "the day it was made. You can change it until the MIP is completed. "
+                                "I'll check in with you from here.")
+# ── MIP bot tools: results the bot gets when a tool can't run (chatbot/services/mip/tools.py) ──
+MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
+MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'
+MIP_MSG_TOOL_FAILED = "The change couldn't be saved. Tell the user something went wrong and to try again later."
 ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER = 'The message has a broken placeholder: {error}.'
 ADMIN_MSG_MIP_RULE_UNKNOWN_PLACEHOLDER = 'Placeholders {unknown} are not allowed. Use only {allowed}.'
 ADMIN_MSG_MIP_RULE_CHIPS = 'Quick-reply chips must be a list of non-empty strings, e.g. ["Yes", "Not yet"].'

@@ -1,14 +1,11 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
-from chatbot.constants.constants import (
-    EXTRA_CONTENT_KEY, FINISH_REASON_STOP, INITIATED_BY_AI, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY,
-    MIP_READY_MESSAGE,
-)
+from chatbot.constants.constants import MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY, MIP_READY_MESSAGE
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
 from asgiref.sync import async_to_sync
 from chatbot.utils.shiksha_chaupal.date_utils import handle_date_prompt
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import send_bot_message, translate_and_send_message, translate_bot_message
+from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.utils.audio_provider_utils import text_translate_provider
 from functools import lru_cache
 import logging
@@ -1059,47 +1056,23 @@ class CommonResponseHandler(BaseResponseHandler):
         Save, then send, the start-date question as its own bot message, after the download message.
         Its ask was already claimed (recorded) when the MIP was saved (_save_mip_if_complete).
 
-        It is saved before the live send: the chat shows saved messages when it is opened, so a failed
-        send still leaves the question, its MIP and its indicator in the chat. Translating, saving and
-        sending each fail on their own, without stopping the next step. If all fail, the ask still
-        counts, and the next day's reminder (written by the check-in writer) asks again.
+        It is saved before the live send (services/mip/delivery.py): the chat shows saved messages when
+        it is opened, so a failed send still leaves the question, its MIP and its indicator in the chat.
+        Translating, saving and sending each fail on their own, without stopping the next step. If all
+        fail, the ask still counts, and the next day's reminder (written by the check-in writer) asks again.
         """
         from chatbot.services.mip.check_in_messages import check_in_extra_content
+        from chatbot.services.mip.delivery import save_and_send_bot_message
 
         message, chips = mip_followup.question
-        mip_pk = mip_followup.mip.pk
         # Saved as a check-in of its rule (ASK_START_DATE), so later asks see it (check_in_messages.previous_check_ins).
         extra_content = {**check_in_extra_content(mip_followup.mip, mip_followup.check_in, chips),
                          **mip_followup.extra}
-
-        translated_message = None
-        try:
-            translated_message, extra_content = translate_bot_message(message, language, company_bot, extra_content)
-        except Exception:
-            logger.exception('[mip] translating the start-date question for MIP %s failed; '
-                             'saving and sending it in English', mip_pk)
-
-        try:
-            save_in_company_db(
-                session_id=session_id,
-                profile_id=profile_id,
-                initiated_by=INITIATED_BY_AI,
-                message=message,
-                chunks=None,
-                status=ChatStatus.IN_PROGRESS,
-                translated_message=translated_message,
-                stage=None,
-                other_params={EXTRA_CONTENT_KEY: extra_content},
-            )
-        except Exception:
-            logger.exception('[mip] saving the start-date question for MIP %s failed', mip_pk)
-
-        try:
-            send_bot_message(channel_name, translated_message or message, FINISH_REASON_STOP,
-                             chat_session.current_step, extra_content)
-        except Exception:
-            logger.exception('[mip] sending the start-date question for MIP %s failed; '
-                             'the chat shows the saved question when it is opened again', mip_pk)
+        save_and_send_bot_message(
+            message=message, extra_content=extra_content, session_id=session_id, profile_id=profile_id,
+            language=language, company_bot=company_bot, channel_name=channel_name, step=chat_session.current_step,
+            what=f'start-date question for MIP {mip_followup.mip.pk}',
+        )
 
     def _handle_freeflow_function_call(self, response, chat_session, chunks, **kwargs):
         """Handle function calls for FREE_FLOW bots (like download_file)"""

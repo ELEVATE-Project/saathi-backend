@@ -167,6 +167,35 @@ MIP_RULE_PLACEHOLDER_END_DATE = 'end_date'
 MIP_START_DATE_REFUSED_COMPLETED = 'MIP_COMPLETED'               # the MIP is completed: the start date is final
 MIP_START_DATE_REFUSED_INVALID = 'INVALID_DATE'                  # no date, or not a real date
 MIP_START_DATE_REFUSED_BEFORE_CREATION = 'BEFORE_CREATION_DATE'  # earlier than the day the MIP was generated
+# Replies with no usable start date (refused as INVALID or BEFORE_CREATION) while none is saved; at this
+# many, the creation date becomes the start date (scope 1.5.0, "two attempts").
+MIP_START_DATE_MAX_INVALID_ATTEMPTS = 2
+MIP_HISTORY_REASON_START_DATE_INVALID = 'no usable start date given'               # an attempt is counted
+MIP_HISTORY_REASON_START_DATE_DEFAULTED = 'start date defaulted to creation date'  # after the last attempt
+
+# ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
+# Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
+MIP_TOOL_SET_START_DATE = 'set_mip_start_date'
+MIP_TOOL_NAMES = frozenset({MIP_TOOL_SET_START_DATE})
+MIP_TOOL_ARG_MIP_ID = 'mip_id'
+MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
+MIP_TOOL_ARG_START_DATE_UNKNOWN = 'start_date_unknown'  # already started, can't remember the day
+MIP_TOOL_ARG_NO_USABLE_DATE = 'no_usable_date'          # replied to the question, but no date can be read
+# The tool result's "result" values (a JSON object the model reads).
+MIP_TOOL_RESULT_SAVED = 'saved'
+MIP_TOOL_RESULT_REFUSED = 'refused'
+MIP_TOOL_RESULT_ERROR = 'error'
+# The tool result's "next" line: what the model does with it (sent to the model, never shown to the user).
+MIP_TOOL_NEXT_START_DATE_SAVED = (
+    "Reply with the acknowledgement as it is, in the chat's language. Add no schedule, no list of weeks and "
+    'nothing about how often you will check in. If the same message also asked something else, answer that '
+    'after the acknowledgement. Then call respond_to_user with quick_reply_chips [].'
+)
+MIP_TOOL_NEXT_START_DATE_REFUSED = (
+    "Tell the user the message in the chat's language and ask again, in your own words, when they start; "
+    'no chips (quick_reply_chips []).'
+)
+MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Nothing was saved."
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).
@@ -186,6 +215,16 @@ MIP_CHECK_IN_CONVERSATION_LIMIT = 12      # latest chat messages shown to the wr
 MIP_CHECK_IN_MESSAGE_CHARS = 500          # each chat message is cut to this length
 MIP_CHECK_IN_STEPS_LIMIT = 10             # action steps listed for the writer
 MIP_CHECK_IN_STEP_CHARS = 200             # each action step is cut to this length
+
+# ── MIP check-ins sent when a chat opens (chatbot/services/mip/due_check_ins.py, BE-05) ──
+# The chat-history API (GET /api/companychat/?session=) sends due check-ins only on its first page and
+# only when the chat's latest message is older than this: the frontend also calls that API 0.6 s after
+# every bot reply (to read the reply's id) and from the feedback modal, and must not get a check-in then.
+CHAT_HISTORY_SESSION_PARAM = 'session'
+MIP_DUE_CHECK_QUIET_SECONDS = 300
+# The WebSocket consumer waits this long for the chat-open check-in task before it saves and answers the
+# user's message, so the check-in comes first in the chat and in the LLM history.
+MIP_DUE_CHECK_WAIT_SECONDS = 20
 
 # ── MIP admin (chatbot/admin/mip_admin.py, chatbot/filter/mip_filters.py) ────
 MIP_ADMIN_EXPORT_FILENAME = 'mips.xlsx'

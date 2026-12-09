@@ -4,7 +4,9 @@ import os
 from django.conf import settings
 from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.constants.constants import WS_EVENT_BOT_NOT_AVAILABLE, WS_EVENT_SESSION_FORBIDDEN
+from chatbot.constants.constants import (
+    MIP_DUE_CHECK_WAIT_SECONDS, WS_EVENT_BOT_NOT_AVAILABLE, WS_EVENT_SESSION_FORBIDDEN,
+)
 from chatbot.constants.messages import WS_MSG_BOT_NOT_AVAILABLE, WS_MSG_SESSION_FORBIDDEN
 from chatbot.consumers.async_base_consumer import AsyncBaseConsumer
 from chatbot.services.chat_bot_access import chat_bots
@@ -12,6 +14,7 @@ from chatbot.services.session_ownership import is_session_owner
 from chatbot.models import ChatStatus, ChatSession, Profile, CompanyBot, Voice, VoiceType, CompanyChat, \
     TextConversionType, CompanyBotTypeChoices
 from chatbot.celery_tasks.flow_tasks import get_flow_response
+from chatbot.celery_tasks.mip_tasks import send_due_mip_messages
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.utils.audio_provider_utils import text_translate_provider
 from asgiref.sync import sync_to_async
@@ -51,6 +54,8 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
         self.access_token = None
         self.ums_profile = None
         self.background_tasks = set()
+        # The chat-open MIP check-in task queued at authenticate (BE-05); the next message waits for it.
+        self.due_check_in_task = None
 
     async def disconnect(self, code):
         try:
@@ -60,6 +65,33 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
         finally:
             # Don't call self.close() here - let the parent handle that
             await super().disconnect(code)
+
+    def queue_due_check_ins(self):
+        """
+        BE-05: queue the task that sends this chat's due MIP check-ins to this socket
+        (chatbot/services/mip/due_check_ins.py). Returns its AsyncResult, or None if it could not be queued.
+        """
+        try:
+            return send_due_mip_messages.delay(self.session_id, self.channel_name, self.route)
+        except Exception:
+            logger.exception('[mip] queueing the due check-ins of chat %s failed', self.session_id)
+            return None
+
+    async def wait_for_due_check_ins(self):
+        """
+        Before the first message after authenticate is saved and answered, wait (at most
+        MIP_DUE_CHECK_WAIT_SECONDS) for the chat-open check-in task. So a due check-in is saved before the
+        user's message: the chat and the LLM history show it first, the LLM history never ends with a bot
+        turn, and its frame never lands in the middle of the streamed reply.
+        """
+        task, self.due_check_in_task = self.due_check_in_task, None
+        if task is None:
+            return
+        try:
+            await asyncio.to_thread(task.get, timeout=MIP_DUE_CHECK_WAIT_SECONDS, propagate=False)
+        except Exception:
+            logger.warning('[mip] due check-ins of chat %s not done after %ss; answering the message anyway',
+                           self.session_id, MIP_DUE_CHECK_WAIT_SECONDS, exc_info=True)
 
     async def profile_update(self, event):
         """Merge freshly-submitted profile values (e.g. from submit_user_context) into the live session's
@@ -178,6 +210,7 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                         session_id=self.session_id, company_bot=self.company_bot
                     )
                     await self.update_session_status(chat_status=company_chat_status)
+                    self.due_check_in_task = self.queue_due_check_ins()
             else:
                 # Validate that user is authenticated before processing messages
                 if not self.session_id or not self.bot_route:
@@ -196,6 +229,7 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                         },
                     )
                     return
+                await self.wait_for_due_check_ins()
                 company_chat_status = await self.determine_company_chat_status_async(
                     session_id=self.session_id, company_bot=self.company_bot
                 )

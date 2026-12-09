@@ -30,7 +30,21 @@
   - A chat holds one MIP by default. The bot's `CompanyBot.other_params.mip.max_per_chat`
     sets the limit; a bot without it uses the env var `MIP_DEFAULT_MAX_PER_CHAT`
     (1 when unset).
-  - Saathi then asks for the start date (Today / Tomorrow / Pick a date).
+  - Saathi then asks for the start date. The question has no chips; the user types the date.
+- **MIP start date from chat**: the Saathi bot saves the date the user types with its new
+  tool `set_mip_start_date`, then confirms it ("Got it! Your [MIP title] MIP starts
+  9 December 2026. I'll check in with you from here."). The MIP moves to started, its
+  planned end date and next check-in are set, and the chat's sidebar tag changes to
+  In progress. After two replies with no usable date, the MIP's creation date is used.
+  Every reply in a chat with a MIP gets the MIP's saved facts in the bot's prompt.
+- **MIP check-ins when a chat opens**: when the user opens a chat whose MIP has a
+  check-in due, Saathi sends it in the chat language with the rule's chips and saves it
+  in the chat. The engine then schedules the next check-in. It runs when the
+  frontend loads the chat's history (`GET /api/companychat/?session=`) and after the
+  WebSocket `authenticate` of an existing chat (Celery task
+  `mip_tasks.send_due_mip_messages`). Each MIP is asked at most once a day.
+  Report check-ins (`REPORT_REMINDER`, `REPORT_CONTINUE`) are not sent while
+  `MIP_SEND_STORY_CHECK_INS` is off.
 - **Bot configuration in code**: the five Saathi bots (title, MIP summary,
   MIP check-in writer, profile, saathi) are now set up from `chatbot/scripts/bot_setup/`, one script
   per bot, covering prompt, tools, settings, languages, voices, vernaculars,
@@ -43,7 +57,8 @@
   MIP check-in message. The Saathi bot names it by route in
   `other_params.mip.check_in_bot_route`; without it, check-ins are sent with the
   rule's template wording.
-- No API, admin or Celery changes.
+- No API changes. Admin: the MIP page shows the new start-date attempts, completion and
+  closure fields. Celery: the new task `mip_tasks.send_due_mip_messages` above.
 
 ---
 
@@ -115,6 +130,18 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 
 </details>
 
+<details markdown="1">
+<summary>0112</summary>
+
+| Migration | Changes |
+|---|---|
+| `0112_mip_tracking_fields` | `chatbot_mip` + history: adds `start_date_invalid_attempts` (default 0), `completion_reported_on` and `closure_notes` (nullable) |
+
+Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_backfill`
+(drops the three columns and their values).
+
+</details>
+
 ---
 
 ## Dependencies
@@ -122,7 +149,11 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: one new: `MIP_DEFAULT_MAX_PER_CHAT=1` (default, as in `sample.env`). It is
+- **Env vars**: two new.
+  - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
+    false). Leave it false until the story capture work ships: it decides whether the report
+    check-ins are sent when a chat opens.
+  - `MIP_DEFAULT_MAX_PER_CHAT=1` (default, as in `sample.env`). It is
   the MIP limit per chat for a bot whose `other_params.mip` sets no `max_per_chat`. Add
   it to the backend's environment config before deploying
   ([pre-deploy step 3](#pre-deploy-checklist)); when it is missing or empty the backend also uses 1.
@@ -160,13 +191,14 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 
     </details>
 
-3.  **Add the new `.env` value.** Every deploy writes `.env` from the backend's
-    environment config, so add the value to that config, not to `.env` on the
+3.  **Add the new `.env` values.** Every deploy writes `.env` from the backend's
+    environment config, so add the values to that config, not to `.env` on the
     host (a host edit is lost on the next deploy).
 
     | Key | Value |
     |---|---|
     | `MIP_DEFAULT_MAX_PER_CHAT` | `1` |
+    | `MIP_SEND_STORY_CHECK_INS` | `false` |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
     checks that the value reached `.env`.
@@ -279,6 +311,7 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
     cd /opt/deployment/backend/saathi-service/saathi-backend-service
     uv run --frozen python manage.py showmigrations chatbot | tail -4   # 0105–0108 all [X]
     grep '^MIP_DEFAULT_MAX_PER_CHAT=' .env                              # MIP_DEFAULT_MAX_PER_CHAT=1
+    grep '^MIP_SEND_STORY_CHECK_INS=' .env                              # MIP_SEND_STORY_CHECK_INS=false
     uv run --frozen python manage.py shell -c \
       "from django.conf import settings; print(settings.MIP_DEFAULT_MAX_PER_CHAT)"   # 1
     uv run --frozen python manage.py shell -c \
