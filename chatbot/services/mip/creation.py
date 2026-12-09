@@ -19,7 +19,10 @@ chat language, and the rendered files are in that language.
 Mip.title is the tool's `title` ("[challenge], [school or organisation]") with
 any leading plan label such as "Improvement Plan — " removed; the goal when empty.
 
-next_check_in_rule / next_check_in_on stay empty here (BE-03b fills them).
+The first question is set in the same save (BE-03b): the check-in engine picks the flow's
+MIP_CREATED rule, ASK_START_DATE, due today, so the "MIP generated" history row already shows
+it. The caller (common_handler) then claims the first ask through the engine and sends the
+question; the engine moves the next question to ASK_START_DATE tomorrow.
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
 admin filters and moderator scoping read it.
 Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
@@ -31,18 +34,20 @@ from typing import NamedTuple
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from chatbot.constants.constants import (
     DAYS_PER_MONTH, DAYS_PER_WEEK, DEFAULT_LANGUAGE_CODE, DURATION_UNIT_MONTH_PREFIX, DURATION_UNIT_WEEK_PREFIX,
     LOGGER_NAME, MIP_ARG_ACTION_PLAN, MIP_ARG_DURATION, MIP_ARG_GOAL, MIP_ARG_OBJECTIVE, MIP_ARG_SUCCESS_INDICATORS,
     MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN, MIP_DURATION_JOIN_RE,
     MIP_DURATION_PLUS_JOIN_RE, MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED,
-    MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_ASK_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE,
+    MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS,
     MIP_STEP_STATUS_PENDING, MIP_STEP_WEEK, MIP_TITLE_LABEL_RE,
 )
-from chatbot.models import ChatSession, Mip, MipCheckInRule, MipDetails, Profile
+from chatbot.models import ChatSession, Mip, MipDetails, Profile
 from chatbot.models.enums import MipStatus
+from chatbot.services.mip import check_in_engine
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -55,8 +60,9 @@ _LANGUAGE_MAX = MipDetails._meta.get_field('language').max_length
 class MipFollowup(NamedTuple):
     """What the download handler sends after it saved a MIP."""
     mip: Mip
-    question: tuple | None   # (message, chips) of the start-date question; None without an ASK_START_DATE rule
-    extra: dict              # extra_content that switches the chat's MIP indicator on
+    question: tuple | None   # (message, chips) of the first question; None when there is nothing to send
+    extra: dict              # extra_content: mip_ids and the chat's MIP tag in the sidebar (mip_indicator)
+    check_in: str | None = None   # code of the rule the question asks (its extra_content.check_in)
 
 
 def is_mip_download(arguments):
@@ -228,10 +234,13 @@ def get_max_per_chat(company_bot):
     return value
 
 
-def create_mip_from_download(*, chat_session, profile_id, company_bot, content, files, language):
+def create_mip_from_download(*, chat_session, profile_id, company_bot, content, files, language, flow=None, now=None):
     """
     Create the Mip and its MipDetails in one transaction. Returns the Mip, or
     None when the chat is already at its MIP limit or required data is missing.
+
+    With the chat's `flow`, the MIP is saved with its first question (ASK_START_DATE, due
+    today) from the check-in engine; without it, the next question stays empty.
     """
     if not chat_session:
         logger.warning('[mip] no chat; MIP not saved')
@@ -244,6 +253,8 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
         return None
 
     max_per_chat = get_max_per_chat(company_bot)
+    today = timezone.localtime(now).date() if now else timezone.localdate()
+    rules = check_in_engine.active_rules(flow)
     with transaction.atomic():
         # Lock the chat row so two downloads at once can't both pass the limit check. The owner
         # is checked on this locked row, not on the copy loaded earlier in the turn, so a chat
@@ -275,6 +286,8 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
             title=content['title'],
             status=MipStatus.GENERATED,
         )
+        if rules:
+            check_in_engine.update_next_check_in(mip, today=today, rules=rules)
         mip._change_reason = MIP_HISTORY_REASON_CREATED
         mip.save()
 
@@ -318,15 +331,12 @@ def rule_chips(rule):
     return [c for c in (rule.quick_reply_chips or []) if isinstance(c, str) and c.strip()]
 
 
-def get_start_date_question(flow, title):
+def first_question(rule, title):
     """
-    (message, chips) from the flow's active ASK_START_DATE rule, or None when there is no such rule.
-    This is the first ask, sent right after the download, so it is the rule's fixed template; later
-    asks of the same rule are written by check_in_messages.compose_check_in.
+    (message, chips) of the MIP's first question (its next-question rule, ASK_START_DATE), or None
+    without a rule or with an empty message. This is the first ask, sent right after the download,
+    so it is the rule's fixed template; later asks are written by check_in_messages.compose_check_in.
     """
-    if flow is None:
-        return None
-    rule = MipCheckInRule.objects.filter(flow=flow, code=MIP_RULE_ASK_START_DATE, is_active=True).first()
     if rule is None:
         return None
     message = render_rule_message(rule.message_template, title).strip()

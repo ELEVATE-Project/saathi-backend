@@ -40,6 +40,9 @@ To change the prompt or settings, follow these steps:
    --provider picks one (default openrouter, as in SETTINGS: Haiku 4.5);
    --provider anthropic writes anthropic / claude-haiku-5-5, like the other
    Saathi bots. Nothing else changed.
+4. gateway_model is Haiku 5.5, like the other Saathi bots. Haiku 5.5 rejects
+   a conversation that ends with an assistant turn, so the caller sends
+   PLAN + CONVERSATION as one user message.
 """
 
 RELEASE = '1.5.0'
@@ -161,7 +164,7 @@ SETTINGS = {
     'provider': 'anthropic',
     'llm_model': 'claude-haiku-4-5',
     'gateway_provider': 'openrouter',
-    'gateway_model': 'anthropic/claude-haiku-4.5',
+    'gateway_model': 'anthropic/claude-haiku-5.5',
     'gateway_sub_provider': None,
     'max_token': 2048,
     'bot_temperature': 0.0,
