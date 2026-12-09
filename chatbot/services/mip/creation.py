@@ -23,6 +23,10 @@ The first question is set in the same save (BE-03b): the check-in engine picks t
 MIP_CREATED rule, ASK_START_DATE, due today, so the "MIP generated" history row already shows
 it. The caller (common_handler) then claims the first ask through the engine and sends the
 question; the engine moves the next question to ASK_START_DATE tomorrow.
+A later complete download in a chat that is at its MIP limit is an edit of that chat's MIP
+(update_mip_from_download; scope 1.5.0: a MIP's details can be changed until it is completed):
+its title and details are replaced, a step whose action text is unchanged keeps its status, and
+a new length moves the planned end date and the next check-in. A completed MIP is not changed.
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
 admin filters and moderator scoping read it.
 Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
@@ -41,6 +45,7 @@ from chatbot.constants.constants import (
     LOGGER_NAME, MIP_ARG_ACTION_PLAN, MIP_ARG_DURATION, MIP_ARG_GOAL, MIP_ARG_OBJECTIVE, MIP_ARG_SUCCESS_INDICATORS,
     MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN, MIP_DURATION_JOIN_RE,
     MIP_DURATION_PLUS_JOIN_RE, MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED,
+    MIP_HISTORY_REASON_PLAN_EDITED, MIP_HISTORY_REASON_PLAN_FILES,
     MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS,
     MIP_STEP_STATUS_PENDING, MIP_STEP_WEEK, MIP_TITLE_LABEL_RE,
@@ -307,6 +312,89 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
     logger.info('[mip] created MIP %s for chat %s (%s days, %s steps, language=%s)',
                 mip.pk, chat_session.session, content['duration_days'], len(content['action_steps']), language)
     return mip
+
+
+def update_mip_from_download(*, chat_session, profile_id, content, files, now=None):
+    """
+    Save a later complete download of the chat's plan as an edit of the chat's latest MIP. Returns the
+    updated Mip, or None when nothing was changed: no MIP in the chat, the profile doesn't own the chat,
+    a file is missing, or the MIP is completed or closed (its plan is final).
+
+    The title and every MipDetails field from the plan are replaced, with the new files; the language
+    stays. A step whose action text is unchanged keeps its status (done or pending); a new or reworded
+    step is pending. When the plan's length changes and the MIP has a start date, the planned end date
+    and the next check-in are worked out again. History reason: "user edited plan", or "plan downloaded
+    again" when only the files are new.
+    """
+    if not chat_session or not profile_id:
+        return None
+    if not (files or {}).get(MIP_FILE_PDF) or not (files or {}).get(MIP_FILE_DOCX):
+        logger.info('[mip] PDF or DOCX missing for chat %s; MIP not updated', chat_session.session)
+        return None
+    today = timezone.localtime(now).date() if now else timezone.localdate()
+    with transaction.atomic():
+        locked = ChatSession.objects.select_for_update().only('id', 'profile', 'user_id').get(pk=chat_session.pk)
+        profile = Profile.objects.only('id', 'userid').filter(pk=profile_id).first()
+        if not is_session_owner(locked, profile):
+            logger.warning('[mip] profile %s does not own chat %s; MIP not updated', profile_id, chat_session.session)
+            return None
+        mip = (Mip.objects.select_for_update(of=('self',))
+               .select_related('details', 'next_check_in_rule')
+               .filter(chat_session_id=chat_session.pk)
+               .order_by('-created_at', '-pk')
+               .first())
+        if mip is None:
+            return None
+        if mip.status in PLAN_FINAL_STATUSES:
+            logger.info('[mip] MIP %s is %s; its plan is not changed', mip.pk, mip.status)
+            return None
+
+        details = mip.details
+        plan = {
+            'goal': content['goal'], 'objective': content['objective'], 'duration_days': content['duration_days'],
+            'action_steps': _keep_step_status(details.action_steps, content['action_steps']),
+            'success_indicators': content['success_indicators'],
+        }
+        plan_changed = any(getattr(details, field) != value for field, value in plan.items())
+        length_changed = details.duration_days != content['duration_days']
+        for field, value in plan.items():
+            setattr(details, field, value)
+        details.files = {MIP_FILE_PDF: files[MIP_FILE_PDF], MIP_FILE_DOCX: files[MIP_FILE_DOCX]}
+        details._change_reason = MIP_HISTORY_REASON_PLAN_EDITED if plan_changed else MIP_HISTORY_REASON_PLAN_FILES
+        details.save()
+
+        mip_changed = mip.title != content['title']
+        mip.title = content['title']
+        if length_changed and mip.start_date:
+            mip.planned_end_date = check_in_engine.planned_end_date(mip.start_date, content['duration_days'])
+            check_in_engine.update_next_check_in(mip, today=today)
+            mip_changed = True
+        if mip_changed:
+            mip._change_reason = MIP_HISTORY_REASON_PLAN_EDITED
+            mip.save()
+
+    logger.info('[mip] %s MIP %s for chat %s (%s days, %s steps)',
+                'updated' if plan_changed or mip_changed else 'new files for', mip.pk, chat_session.session,
+                content['duration_days'], len(content['action_steps']))
+    return mip
+
+
+PLAN_FINAL_STATUSES = (MipStatus.COMPLETED, MipStatus.CLOSED)   # a MIP whose plan can no longer be edited
+
+
+def _keep_step_status(old_steps, new_steps):
+    """The new steps, each with the status of the old step that has the same action text (else pending)."""
+    status_by_action = {_step_key(step): step.get(MIP_STEP_STATUS)
+                        for step in (old_steps or []) if isinstance(step, dict)}
+    for step in new_steps:
+        status = status_by_action.get(_step_key(step))
+        if status:
+            step[MIP_STEP_STATUS] = status
+    return new_steps
+
+
+def _step_key(step):
+    return ' '.join(str(step.get(MIP_STEP_ACTION) or '').split()).casefold()
 
 
 class _BlankDefault(dict):

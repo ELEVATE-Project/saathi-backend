@@ -982,9 +982,13 @@ class CommonResponseHandler(BaseResponseHandler):
         """
         Save the MIP for a complete plan download (BE-03a) with its first question, ASK_START_DATE
         due today, and claim that first ask through the check-in engine (BE-03b). Returns None when
-        no MIP was created (knowledge download, partial plan, a file missing, or the chat's MIP
-        limit reached), else a MipFollowup(mip, question=(message, chips) or None, extra={...},
-        check_in=rule code).
+        no MIP was created or changed (knowledge download, partial plan, a file missing, or a full
+        chat whose MIP can't be edited), else a MipFollowup(mip, question=(message, chips) or None,
+        extra={...}, check_in=rule code).
+
+        In a chat already at its MIP limit, the download is an edit of the chat's MIP
+        (creation.update_mip_from_download): the MipFollowup has no question, so the download goes
+        out with the bot's own message and no start-date question.
 
         The ask is claimed (recorded) right after creation, before the download message and the
         question go out: the next question moves to tomorrow, so nothing else (the chat-open
@@ -997,6 +1001,7 @@ class CommonResponseHandler(BaseResponseHandler):
         from chatbot.services.mip.check_in_engine import record_check_in_ask
         from chatbot.services.mip.creation import (
             MipFollowup, build_mip_content, create_mip_from_download, first_question, is_mip_download,
+            update_mip_from_download,
         )
         from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
 
@@ -1019,7 +1024,16 @@ class CommonResponseHandler(BaseResponseHandler):
             flow=flow, now=now,
         )
         if mip is None:
-            return None
+            mip = update_mip_from_download(
+                chat_session=chat_session, profile_id=profile_id, content=content,
+                files={MIP_FILE_PDF: pdf_url, MIP_FILE_DOCX: docx_url}, now=now,
+            )
+            if mip is None:
+                return None
+            return MipFollowup(
+                mip=mip, question=None,
+                extra={MIP_IDS_KEY: [mip.pk], **mip_indicator_extra(session_id, mip_tag(mip.status))},
+            )
 
         rule = mip.next_check_in_rule
         question = first_question(rule, mip.title)

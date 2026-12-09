@@ -131,6 +131,8 @@ MIP_HISTORY_REASON_CHECK_IN_ASKED = 'Check-in asked'                # check_in_e
 MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off
 MIP_HISTORY_REASON_START_DATE_SET = 'user set start date'           # start_date.save_start_date, first date
 MIP_HISTORY_REASON_START_DATE_CHANGED = 'user changed start date'   # start_date.save_start_date, later changes
+MIP_HISTORY_REASON_PLAN_EDITED = 'user edited plan'   # creation.update_mip_from_download (a later download)
+MIP_HISTORY_REASON_PLAN_FILES = 'plan downloaded again'   # the same, when only the files are new
 MIP_READY_MESSAGE = 'Your plan is ready to download.'   # download message of a complete MIP
 
 # Plan length (MipDetails.duration_days).

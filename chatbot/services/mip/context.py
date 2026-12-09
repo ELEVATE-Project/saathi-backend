@@ -3,18 +3,21 @@ The "current MIP" facts the Saathi bot gets with every reply in a chat that has 
 
 ChatOrchestrator appends mip_context_block to the system prompt (after the bot's own prompt, so the
 prompt cache prefix is unchanged). Chats without a MIP get nothing. The bot reads the mip_id for its
-MIP tools here, and today's date in the server's time zone: the prompt's own "Today's date" comes from
-the database session, which runs in UTC.
+MIP tools here, the saved plan it edits (goal, objective, steps, indicators), and today's date in the
+server's time zone: the prompt's own "Today's date" comes from the database session, which runs in UTC.
+The block has no check-in dates or schedule: the user is never told when or how often Saathi checks in.
 """
 import logging
 
 from django.utils import timezone
 
-from chatbot.constants.constants import LOGGER_NAME, MIP_START_DATE_MAX_INVALID_ATTEMPTS
-from chatbot.models import Mip
-from chatbot.services.mip.check_in_messages import (
-    _STATUS_TEXT, _details, _relative, _step_lines, previous_check_ins,
+from chatbot.constants.constants import (
+    LOGGER_NAME, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION, MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED,
+    MIP_STEP_WEEK,
 )
+from chatbot.models import Mip
+from chatbot.services.mip.check_in_messages import _STATUS_TEXT, _details, _relative, previous_check_ins
+from chatbot.services.mip.creation import PLAN_FINAL_STATUSES
 from chatbot.services.mip.start_date import format_day
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -52,6 +55,8 @@ def _mip_lines(mip, today):
              f'- status: {_STATUS_TEXT.get(mip.status, mip.status)}',
              f'- made on: {_day(created)}, {_relative(created, today)}; a start date can\'t be earlier']
     if details is not None:
+        lines.append(f'- goal: {_one_line(details.goal)}')
+        lines.append(f'- objective: {_one_line(details.objective)}')
         lines.append(f'- duration: {details.duration_days} days')
     if mip.start_date:
         lines.append(f'- start date: {_day(mip.start_date)}, {_relative(mip.start_date, today)}')
@@ -68,11 +73,35 @@ def _mip_lines(mip, today):
     last = previous_check_ins(mip, limit=1)
     if last:
         lines.append(f'- last check-in asked: {last[0].code}, {_relative(last[0].on, today)}')
-    rule = mip.next_check_in_rule
-    if rule and mip.next_check_in_on:
-        lines.append(f'- next check-in: {rule.code}, due {_day(mip.next_check_in_on)}')
-    lines += _step_lines(details)
+    lines += _all_step_lines(details)
+    indicators = details.success_indicators if details is not None else None
+    if isinstance(indicators, list):
+        lines.append('- success indicators:' + ('' if indicators else ' none'))
+        lines += [f'  {number}. {_one_line(text)}' for number, text in enumerate(indicators, 1)]
+    if mip.status in PLAN_FINAL_STATUSES:
+        lines.append(f'- the plan is {_STATUS_TEXT.get(mip.status, mip.status)}: it can no longer be changed')
+    else:
+        lines.append('- the plan can still be edited (until it is completed)')
     return lines
+
+
+def _all_step_lines(details):
+    """Every action step in full (unlike the check-in writer's list): the bot copies them when it edits the plan."""
+    steps = details.action_steps if details is not None else None
+    if not isinstance(steps, list) or not steps:
+        return []
+    steps = [s for s in steps if isinstance(s, dict)]
+    done = sum(1 for s in steps if s.get(MIP_STEP_STATUS) == MIP_STEP_STATUS_COMPLETED)
+    lines = [f'- action steps: {done} of {len(steps)} done']
+    for number, step in enumerate(steps, 1):
+        mark = 'done' if step.get(MIP_STEP_STATUS) == MIP_STEP_STATUS_COMPLETED else 'not done yet'
+        week = _one_line(step.get(MIP_STEP_WEEK))
+        lines.append(f'  {number}. [{mark}] {_one_line(step.get(MIP_STEP_ACTION))}' + (f' ({week})' if week else ''))
+    return lines
+
+
+def _one_line(text):
+    return ' '.join(str(text or '').split())
 
 
 def _day(value):

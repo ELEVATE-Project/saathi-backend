@@ -37,6 +37,12 @@
   planned end date and next check-in are set, and the chat's sidebar tag changes to
   In progress. After two replies with no usable date, the MIP's creation date is used.
   Every reply in a chat with a MIP gets the MIP's saved facts in the bot's prompt.
+- **MIP edits**: until the MIP is completed, the user can change the saved plan in its chat
+  (merge, remove or reword steps, change the objective, indicators or length). Once they
+  confirm, Saathi sends new PDF/DOCX files ("Your plan is updated and ready to download.")
+  and saves the changes to the same MIP. Unchanged steps keep their progress, and a new
+  length moves the planned end date and the next check-in. The bot never tells the user
+  check-in dates or how often it checks in.
 - **MIP check-ins when a chat opens**: when the user opens a chat whose MIP has a
   check-in due, Saathi sends it in the chat language with the rule's chips and saves it
   in the chat. The engine then schedules the next check-in. It runs when the
