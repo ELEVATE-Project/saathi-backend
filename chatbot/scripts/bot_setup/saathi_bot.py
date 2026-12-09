@@ -98,6 +98,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
 19. OTHER_PARAMS["mip"]["check_in_bot_route"]: the bot that writes the MIP
     check-in messages (/saathi-mip-check-in, mip_check_in_bot.py), so a
     repeated check-in is phrased for the moment. Prompt and tools unchanged.
+20. GATEWAY_MODELS: the model for each gateway provider. The sync script's
+    --provider picks one (default openrouter, as in SETTINGS); --provider
+    anthropic writes anthropic / claude-haiku-5-5. Nothing else changed.
 """
 
 import copy
@@ -1428,4 +1431,11 @@ SETTINGS = {
     'top_k': 6,
     'use_vector_service': True,
     'web_search_context_size': 'medium',
+}
+
+# Model per gateway provider. The sync script's --provider picks one (default openrouter, the provider in
+# SETTINGS) and writes it as gateway_provider / gateway_model.
+GATEWAY_MODELS = {
+    'openrouter': 'anthropic/claude-haiku-5.5',
+    'anthropic': 'claude-haiku-5-5',
 }
