@@ -165,7 +165,7 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
         lines.append('- start date: not given yet')
     if mip.planned_end_date:
         lines.append(f'- planned end date: {_day(mip.planned_end_date)} ({_relative(mip.planned_end_date, today)})')
-    reported = getattr(mip, 'completion_reported_on', None)   # added with the completion tools (BE-07)
+    reported = mip.completion_reported_on
     if reported:
         lines.append(f'- said it was complete on: {_day(reported)} ({_relative(reported, today)})')
     if mip.end_date:

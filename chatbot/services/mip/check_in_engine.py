@@ -10,7 +10,8 @@ Callers change the MIP's fields and then call update_next_check_in(mip) before t
 save, with their own history reason. One function covers every event: creation, a start
 date set or changed, a completion claim, completion, reopen, pause/resume, tracking
 switched off or on, and story events. record_check_in_ask records an ask (the claim, made
-before the question is saved and sent) and moves to the next question.
+before the question is saved and sent) and moves to the next question; it refuses a question
+the MIP's current state no longer takes, so a caller that skipped the recalculation sends nothing.
 
 The rules (design Plans/SAATHI_1.5.0_MIP_Tracking_README.md sections 4.6 and 6.2):
 - Phase: only the rules whose trigger fits the MIP's state apply (_phase_triggers).
@@ -317,7 +318,7 @@ def load_state(mip, *, today, asks=None):
         start_date=mip.start_date,
         duration_days=details.duration_days if details is not None else None,
         planned_end_date=mip.planned_end_date,
-        completion_reported_on=getattr(mip, 'completion_reported_on', None),   # column added with BE-07
+        completion_reported_on=mip.completion_reported_on,
         completed_on=_local_day(mip.status_changed_at) if mip.status == MipStatus.COMPLETED else None,
         story_status=story_status,
         story_left_on=_local_day(story.updated_at) if story_status == MipStoryStatus.IN_PROGRESS else None,
@@ -355,8 +356,9 @@ def record_check_in_ask(mip_id, rule_code, *, now=None):
     Record that the MIP's next question (`rule_code`) is being asked now, and move on to the
     next one. This is the claim: call it before saving and sending the question, and send only
     when it returns the MIP. Returns None (nothing to send) when the next question is no longer
-    `rule_code`, when the MIP was already asked today, or when the rule was switched off (the
-    next question is then recalculated).
+    `rule_code`, when the MIP was already asked today, or when the rule was switched off or the
+    MIP no longer takes it (paused, closed, tracking declined or in another phase since the
+    question was stored); in the last two cases the next question is recalculated.
     """
     now = now or timezone.now()
     today = _local_day(now)
@@ -382,7 +384,18 @@ def record_check_in_ask(mip_id, rule_code, *, now=None):
                            mip_id, rule_code)
             return None
 
-        asks = dict(check_in_asks(mip))
+        state = load_state(mip, today=today)
+        if rule.trigger not in _phase_triggers(state):
+            # The MIP changed after this question was stored (e.g. paused, closed or tracking declined
+            # in admin): it no longer takes it.
+            if update_next_check_in(mip, today=today, rules=rules, state=state):
+                mip._change_reason = MIP_HISTORY_REASON_CHECK_INS_RECALCULATED
+                mip.save(update_fields=_NEXT_FIELDS)
+            logger.warning('[mip] MIP %s (status %s, tracking declined %s) no longer takes %s; not asked, '
+                           'next question recalculated', mip_id, mip.status, mip.is_tracking_declined, rule_code)
+            return None
+
+        asks = dict(state.asks)
         previous = asks.get(rule_code)
         if previous is None or previous.last_on != today:   # count this ask once, saved message or not
             asks[rule_code] = RuleAsks((previous.count if previous else 0) + 1, today)
