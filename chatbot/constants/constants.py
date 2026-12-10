@@ -128,10 +128,13 @@ MIP_HISTORY_REASON_CREATED = 'MIP generated'            # simple_history change 
 MIP_HISTORY_REASON_ADMIN_EDITED = 'Edited in admin'      # change reason of a superuser's admin edit
 MIP_HISTORY_REASON_ADMIN_ADDED = 'Added in admin'        # change reason of a check-in rule added in admin
 MIP_HISTORY_REASON_CHECK_IN_ASKED = 'Check-in asked'                # check_in_engine.record_check_in_ask
-MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off
+MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off, or the MIP no longer takes it
 MIP_HISTORY_REASON_START_DATE_SET = 'user set start date'           # start_date.save_start_date, first date
 MIP_HISTORY_REASON_START_DATE_CHANGED = 'user changed start date'   # start_date.save_start_date, later changes
 MIP_HISTORY_REASON_PLAN_EDITED = 'user edited plan'   # creation.update_mip_from_download (a later download)
+# Mip fields the next check-in depends on: a writer that changes one calls check_in_engine.update_next_check_in.
+MIP_SCHEDULE_INPUT_FIELDS = ('status', 'is_tracking_declined', 'start_date', 'planned_end_date', 'completion_reported_on')
+MIP_NEXT_CHECK_IN_FIELDS = ('next_check_in_rule', 'next_check_in_on')   # the stored next check-in itself
 MIP_HISTORY_REASON_PLAN_FILES = 'plan downloaded again'   # the same, when only the files are new
 MIP_READY_MESSAGE = 'Your plan is ready to download.'   # download message of a complete MIP
 

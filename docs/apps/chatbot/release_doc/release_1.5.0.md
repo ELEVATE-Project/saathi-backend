@@ -65,7 +65,10 @@
   `other_params.mip.check_in_bot_route`; without it, check-ins are sent with the
   rule's template wording.
 - No API changes. Admin: the MIP page shows the new start-date attempts, completion and
-  closure fields. Celery: the new task `mip_tasks.send_due_mip_messages` above.
+  closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
+  its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
+  the next check-in by hand. A due check-in is never sent to a MIP that no longer takes it.
+  Celery: the new task `mip_tasks.send_due_mip_messages` above.
 
 ---
 

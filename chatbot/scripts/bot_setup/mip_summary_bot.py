@@ -185,6 +185,6 @@ SETTINGS = {
 # Model per gateway provider. The sync script's --provider picks one (default openrouter, the provider in
 # SETTINGS) and writes it as gateway_provider / gateway_model.
 GATEWAY_MODELS = {
-    'openrouter': 'anthropic/claude-haiku-4.5',
+    'openrouter': 'anthropic/claude-haiku-5.5',
     'anthropic': 'claude-haiku-5-5',
 }

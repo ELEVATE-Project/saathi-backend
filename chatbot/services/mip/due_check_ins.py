@@ -15,8 +15,9 @@ oldest MIP first:
 1. Skip it when a check-in for it was already saved today: at most one ask per MIP per day, also
    when the claim at creation failed and the MIP still looks due.
 2. Claim the ask: check_in_engine.record_check_in_ask records it and moves the MIP to its next
-   question. Nothing is sent when it returns None (already asked today, or no longer this
-   question). This lock is what stops the two callers from both sending it.
+   question. Nothing is sent when it returns None (already asked today, no longer this
+   question, or the MIP no longer takes it: paused, closed or tracking declined since it was
+   stored). This lock is what stops the two callers from both sending it.
 3. Write the text: check_in_messages.compose_check_in (the check-in writer bot, else the rule's
    template; the chips always come from the rule).
 4. Translate, save and send it (delivery.save_and_send_bot_message) with extra_content
