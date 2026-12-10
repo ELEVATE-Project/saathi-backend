@@ -318,11 +318,12 @@ def update_mip_from_download(*, chat_session, profile_id, content, files, now=No
     """
     Save a later complete download of the chat's plan as an edit of the chat's latest MIP. Returns the
     updated Mip, or None when nothing was changed: no MIP in the chat, the profile doesn't own the chat,
-    a file is missing, or the MIP is completed or closed (its plan is final).
+    a file is missing, or the MIP's end date is given (from then on its plan is final).
 
-    The title and every MipDetails field from the plan are replaced, with the new files; the language
-    stays. A step whose action text is unchanged keeps its status (done or pending); a new or reworded
-    step is pending. When the plan's length changes and the MIP has a start date, the planned end date
+    The goal never changes once the MIP is created: the saved goal stays (the download path also renders
+    the files with it, see saved_mip_goal). The title and every other MipDetails field from the plan are
+    replaced, with the new files; the language stays. A step whose action text is unchanged keeps its
+    status (done or pending); a new or reworded step is pending. When the plan's length changes and the MIP has a start date, the planned end date
     and the next check-in are worked out again. History reason: "user edited plan", or "plan downloaded
     again" when only the files are new.
     """
@@ -345,13 +346,15 @@ def update_mip_from_download(*, chat_session, profile_id, content, files, now=No
                .first())
         if mip is None:
             return None
-        if mip.status in PLAN_FINAL_STATUSES:
-            logger.info('[mip] MIP %s is %s; its plan is not changed', mip.pk, mip.status)
+        if mip.end_date:
+            logger.info('[mip] MIP %s has its end date; its plan is not changed', mip.pk)
             return None
 
         details = mip.details
+        if content['goal'] != details.goal:
+            logger.info('[mip] MIP %s: the download changed the goal; the saved goal is kept', mip.pk)
         plan = {
-            'goal': content['goal'], 'objective': content['objective'], 'duration_days': content['duration_days'],
+            'objective': content['objective'], 'duration_days': content['duration_days'],
             'action_steps': _keep_step_status(details.action_steps, content['action_steps']),
             'success_indicators': content['success_indicators'],
         }
@@ -379,7 +382,17 @@ def update_mip_from_download(*, chat_session, profile_id, content, files, now=No
     return mip
 
 
-PLAN_FINAL_STATUSES = (MipStatus.COMPLETED, MipStatus.CLOSED)   # a MIP whose plan can no longer be edited
+def saved_mip_goal(chat_session):
+    """
+    The goal of the chat's MIP, or None when the chat has no MIP. A MIP's goal never changes once it is
+    created, so a later plan download in the chat is rendered and saved with this goal.
+    """
+    if not chat_session:
+        return None
+    return (MipDetails.objects.filter(mip__chat_session_id=chat_session.pk)
+            .order_by('-mip__created_at', '-mip__pk')
+            .values_list('goal', flat=True)
+            .first())
 
 
 def _keep_step_status(old_steps, new_steps):

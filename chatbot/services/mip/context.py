@@ -17,7 +17,6 @@ from chatbot.constants.constants import (
 )
 from chatbot.models import Mip
 from chatbot.services.mip.check_in_messages import _STATUS_TEXT, _details, _relative, previous_check_ins
-from chatbot.services.mip.creation import PLAN_FINAL_STATUSES
 from chatbot.services.mip.start_date import format_day
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -78,10 +77,10 @@ def _mip_lines(mip, today):
     if isinstance(indicators, list):
         lines.append('- success indicators:' + ('' if indicators else ' none'))
         lines += [f'  {number}. {_one_line(text)}' for number, text in enumerate(indicators, 1)]
-    if mip.status in PLAN_FINAL_STATUSES:
-        lines.append(f'- the plan is {_STATUS_TEXT.get(mip.status, mip.status)}: it can no longer be changed')
+    if mip.end_date:
+        lines.append('- the end date is given: the plan can no longer be changed')
     else:
-        lines.append('- the plan can still be edited (until it is completed)')
+        lines.append('- the plan can still be edited until the end date is given (not its goal)')
     return lines
 
 

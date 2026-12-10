@@ -1,5 +1,5 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
-from chatbot.constants.constants import MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY, MIP_READY_MESSAGE
+from chatbot.constants.constants import MIP_ARG_GOAL, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_IDS_KEY, MIP_READY_MESSAGE
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
 from asgiref.sync import async_to_sync
@@ -1064,6 +1064,24 @@ class CommonResponseHandler(BaseResponseHandler):
             check_in=rule.code if rule is not None else None,
         )
 
+    def _keep_saved_mip_goal(self, arguments, original_arguments, chat_session):
+        """Set a plan download's goal (both copies) to the goal of the chat's MIP, when the chat has one."""
+        from chatbot.services.mip.creation import is_mip_download, saved_mip_goal
+
+        if not isinstance(arguments, dict) or not is_mip_download(arguments):
+            return
+        try:
+            goal = saved_mip_goal(chat_session)
+        except Exception:
+            logger.exception('[download_file] reading the saved MIP goal failed; the goal is not checked')
+            return
+        if not goal:
+            return
+        if arguments.get(MIP_ARG_GOAL) != goal:
+            logger.info('[download_file] the goal differs from the saved MIP goal; the saved goal is used')
+        arguments[MIP_ARG_GOAL] = goal
+        original_arguments[MIP_ARG_GOAL] = goal
+
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
         """
@@ -1141,6 +1159,9 @@ class CommonResponseHandler(BaseResponseHandler):
             # Keep the LLM's English arguments: the MIP record is saved from these
             # (the translated copy below only renders the user's PDF/DOCX).
             original_arguments = dict(arguments) if isinstance(arguments, dict) else {}
+            # A MIP's goal never changes once it is created: a later plan download in this chat
+            # is rendered and saved with the saved goal, whatever the model sent.
+            self._keep_saved_mip_goal(arguments, original_arguments, chat_session)
 
             # Translate LLM-generated content fields to the user's language
             arguments = self._translate_download_arguments(arguments, language, company_bot)
