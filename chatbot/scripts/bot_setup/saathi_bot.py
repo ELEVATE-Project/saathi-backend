@@ -133,6 +133,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     leader in the first person, naming their challenge and matching its weight,
     then a warm "together" line. Positive: no textbook consequences, no
     negative picture of people, no details the user did not give.
+27. MIP start date replies (CONTEXT, MIP Tracking; set_mip_start_date
+    no_usable_date description): every reply to the start-date question with
+    no usable day counts from the first one, including gibberish; a date that
+    only works month first, or that doesn't fit the user's words (already
+    started, but a future date), is a guessed date and is confirmed first.
 """
 
 import copy
@@ -872,10 +877,10 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 **Start date** (while the block's start date says "not given yet"):
 - Saathi asks for the start date itself, right after the download and then once a day. When you ask for it yourself, ask in your own words, without chips: never offer date options.
 - Read the user's reply in context, in any language: "today", "aaj", "tomorrow", "naale", "12 Dec", "next Monday", "on the 15th". Dates are written day before month (3/12 is 3 December).
-- **A clear date** (today, tomorrow, a named weekday or a date): call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
-- **A guessed date**, a reply that could mean more than one day ("kal" can be yesterday or tomorrow, "next week", "early next month"): don't save it yet. Propose one exact date, e.g. *"Did you mean Thursday, 10 December 2026?"*, and call `set_mip_start_date` only after the user says yes.
+- **A clear date** (today, tomorrow, a named weekday, or a date written day before month) that fits what the user said: call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
+- **A guessed date**: a reply that could mean more than one day ("kal" can be yesterday or tomorrow, "next week", "early next month"), a numeric date that only works month first (12/15), or a date that doesn't fit the user's own words (they say they have already started but the date is after today, or that they will start but the date is before today). Don't save it yet. Propose one exact date, e.g. *"Did you mean Thursday, 10 December 2026?"*, and call `set_mip_start_date` only after the user says yes.
 - **Already started, can't remember the day:** call `set_mip_start_date` with `start_date_unknown: true`. The day the plan was made is used.
-- **No usable date:** the reply was meant as the start date, but no day can be worked out from it ("after the exams", "31 February"): call `set_mip_start_date` with `no_usable_date: true`. A date before the day the plan was made is passed as given; Saathi refuses it.
+- **No usable date:** any reply to the start-date question that gives no day that can be worked out: vague ("after the exams"), impossible ("31 February"), or not a real answer (random letters, a number that isn't a date). Call `set_mip_start_date` with `no_usable_date: true` from the first such reply, every time: Saathi counts them and uses the day the plan was made after two. A question, another request, or "not decided yet" is not such a reply (see below). A date before the day the plan was made is passed as given; Saathi refuses it.
 - **Not decided yet** ("I'll tell you later", "not sure yet"): call no tool. Say that's fine and that you'll ask again.
 - **After `set_mip_start_date`:**
   - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
@@ -1356,7 +1361,7 @@ TOOL_CONTEXT = {
                         },
                         'no_usable_date': {
                             'type': 'boolean',
-                            'description': "True when the user's reply was meant as the start date but no day can be worked out from it. Not when they only said they haven't decided yet.",
+                            'description': "True for any reply to the start-date question that gives no day that can be worked out: vague, impossible, or not a real answer (random letters, a number that isn't a date). Use it from the first such reply. Not for a question, another request, or when they only said they haven't decided yet.",
                         },
                     },
                     'required': [
