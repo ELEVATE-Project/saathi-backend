@@ -25,8 +25,8 @@ ADMIN_MSG_MIP_RULE_SYNC_NOTE = (
 
 # ── MIP start date: replies the bot relays when a start date is refused (chatbot/services/mip/start_date.py) ──
 MIP_MSG_START_DATE_COMPLETED = 'This MIP is already completed, so its start date can no longer be changed.'
-MIP_MSG_START_DATE_INVALID = ("That doesn't look like a date I can use. Please share the start date, "
-                              'for example 12 November 2026.')
+# No example date and no ask: the bot asks again in its own words (MIP_TOOL_NEXT_START_DATE_REFUSED).
+MIP_MSG_START_DATE_INVALID = "That doesn't look like a date I can use."
 MIP_MSG_START_DATE_BEFORE_CREATION = ("The start date can't be before {created_on}, the day this MIP was made. "
                                       'Please share a date on or after it.')
 # ── MIP start date: the acknowledgement the bot relays once a start date is saved (chatbot/services/mip/tools.py) ──
@@ -40,6 +40,18 @@ MIP_MSG_START_DATE_CHANGED = ("Got it! The start date of your {title} MIP is now
 MIP_MSG_START_DATE_DEFAULTED = ("I couldn't get a start date I can use, so your {title} MIP starts {start_date}, "
                                 "the day it was made. You can change it until the MIP is completed. "
                                 "I'll check in with you from here.")
+# The same, once the user has said the MIP is complete: the completion date is asked next, so no check-in line.
+MIP_MSG_START_DATE_SET_BEFORE_COMPLETION = 'Got it! Your {title} MIP started {start_date}.'
+# ── MIP completion, close and step progress: replies the bot relays when a change is refused
+# (chatbot/services/mip/completion.py). {end_date} / {start_date} are dates written out ("9 December 2026").
+MIP_MSG_COMPLETION_COMPLETED = 'This MIP was already completed on {end_date}, so it can no longer be changed.'
+MIP_MSG_COMPLETION_NO_START_DATE = 'I need the day you started this MIP before I can save the day you completed it.'
+MIP_MSG_END_DATE_INVALID = "That doesn't look like a completion date I can use."
+MIP_MSG_END_DATE_FUTURE = "The completion date can't be after today."
+MIP_MSG_END_DATE_BEFORE_START = "The completion date can't be before {start_date}, the day this MIP started."
+MIP_MSG_CLOSE_ALREADY_CLOSED = 'This MIP is already closed as not completed.'
+MIP_MSG_CLOSE_NO_CHALLENGES = 'Please share what got in the way before I close this MIP.'
+MIP_MSG_STEP_UNKNOWN = "This plan has no step {steps}. It has steps 1 to {count}."
 # ── MIP bot tools: results the bot gets when a tool can't run (chatbot/services/mip/tools.py) ──
 MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
 MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'

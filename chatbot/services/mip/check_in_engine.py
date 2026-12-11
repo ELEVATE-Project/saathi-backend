@@ -15,7 +15,10 @@ the MIP's current state no longer takes, so a caller that skipped the recalculat
 
 The rules (design Plans/SAATHI_1.5.0_MIP_Tracking_README.md sections 4.6 and 6.2):
 - Phase: only the rules whose trigger fits the MIP's state apply (_phase_triggers).
-  Nothing is asked while the MIP is paused or closed, or tracking is declined.
+  Nothing is asked while the MIP is paused or closed, or tracking is declined. A completion
+  claim (completion_reported_on, chatbot/services/mip/completion.py) on a started MIP leaves
+  only the end-date question, daily from the day after the claim; a MIP with no start date
+  keeps asking the start date first.
 - EVERY_N_DAYS counts from the trigger day, first ask on day N. MIP_CREATED and
   MIP_COMPLETED also ask on the trigger day itself (the start-date question sent with
   the download, the report offer sent at completion). DAY_OFFSETS are days after the
@@ -144,8 +147,9 @@ def _trigger_day(trigger, state):
     if trigger == MipCheckInTrigger.TIMELINE_ENDED:
         return _planned_end(state)
     if trigger == MipCheckInTrigger.COMPLETION_CLAIMED:
-        claimed, end = state.completion_reported_on, _planned_end(state)
-        return max(claimed, end) if claimed and end else claimed
+        # The claim day, even before the planned end: the end date is asked daily from the next day
+        # (scope 1.5.0 check-in table, "End date follow-up").
+        return state.completion_reported_on
     if trigger == MipCheckInTrigger.MIP_COMPLETED:
         return state.completed_on
     if trigger == MipCheckInTrigger.STORY_LEFT:

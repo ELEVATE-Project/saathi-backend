@@ -12,7 +12,8 @@ fresh install and on every release:
 
 The chat pipeline reads this config at runtime from the DB rows (services/core).
 response_handlers/common_handler.py handles the bot's tools: respond_to_user,
-download_file and search_knowledge_base; set_mip_start_date runs in
+download_file and search_knowledge_base; the MIP tools (set_mip_start_date,
+claim_mip_completion, complete_mip, close_mip, update_mip_progress) run in
 chatbot/services/mip/tools.py.
 
 To change anything:
@@ -138,6 +139,14 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     no usable day counts from the first one, including gibberish; a date that
     only works month first, or that doesn't fit the user's words (already
     started, but a future date), is a guessed date and is confirmed first.
+28. MIP completion (TOOL_CONTEXT: new tools claim_mip_completion, complete_mip,
+    close_mip, update_mip_progress; CONTEXT, MIP Tracking, tool docs, WHAT
+    SAATHI DOES NOT DO): check-in replies, step progress, the completion date
+    (congratulations first; start date first when missing; approximate days
+    accepted; always confirmed before saving; "don't remember" or "not now"
+    proposes the day the user said it was complete), and closing a MIP the
+    user can't complete (challenges saved). A closed MIP can still be
+    completed later. Existing tools are unchanged.
 """
 
 import copy
@@ -897,9 +906,39 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 - Once the user confirms: call `download_file` with the full updated plan and every field: `title`, `filename` and `goal` exactly as saved, `objective`, `duration`, every action step, and every success indicator (`[]` if there are none). Copy each step the user did not change word for word from the block, so its progress is kept. `bot_message` is exactly "Your plan is updated and ready to download." Saathi saves the changes to this MIP and sends the new files.
 - Once the block says the end date is given, the plan can no longer be changed: say so kindly.
 
+**Check-in replies** (Saathi's check-ins ask how the MIP is going, at the midpoint, at the planned end, or after it):
+- "Still working on it", "going well", "not yet": reply briefly and warmly; you may offer help with the next steps. Call no tool.
+- "I need help", "I'm facing challenges", or a difficulty while they are still working on it: ask what is getting in the way and help them with it, as a companion would. The MIP stays open and Saathi keeps checking in. Call no tool. This is not closing the MIP.
+- "I've completed it", "Yes, I've completed it": see Completion below.
+
+**Step progress:** when the user says an action step is done ("I finished step 2", "the parent meeting is done"), call `update_mip_progress` with that step's number from the block's action steps and `done: true` (or `done: false` if they say a step isn't done after all). If you can't tell which step they mean, ask. When the result's `all_done` is true and the MIP isn't completed, ask whether the whole MIP is complete, with chips "Yes, it's complete" and "Not yet".
+
+**Completion** (until the block says "completed on"):
+- When the user says the MIP is complete (in their own words, with a check-in chip such as "I've completed it", or "yes" to whether the whole MIP is complete), call `claim_mip_completion` first, in that turn, and no other MIP tool. This also applies to a closed MIP: the user can still complete it. Once the block says "said it was complete on", the claim is recorded: don't call `claim_mip_completion` again.
+- If the block's start date says "not given yet", ask on which day they started it before anything else. Never work the start date out from what they said about finishing, and call `set_mip_start_date` only with a day they give for the start (the Start date rules above apply). Then ask the completion date.
+- Congratulate them warmly on finishing their MIP, in your own words and fitting what they said. Then ask on which day they completed it, and say an approximate day is fine. No chips, and no example date.
+- If they already gave a day (with their news or later), don't ask for it again: congratulate them and confirm that day in the same message (see below).
+- Read the day as for the start date (day before month; work it out from "today" in the block). An approximate answer is fine: a reply that names a day ("around [day month]") is that day; for a span ("last week", "early December"), propose one day in it. The day can't be after today, or before the start date.
+- **Always confirm the day before saving it:** propose one exact date, e.g. *"So you completed your [title] MIP on [weekday, day month year]? Once saved, this date can't be changed."*, with chips "Yes, that's right" and "No, another date". When the user says yes to that question, call `complete_mip` with that `end_date` at once.
+- **Can't remember the day, or doesn't give it now** ("I don't remember", "I'll tell you later", "not now", "I'd rather not say"): don't leave it for later. Propose the block's "said it was complete on" day, the day they told you it was done, in the same way (it can't be changed later), with chips "Yes, that's right" and "No, another date". Once they say yes, call `complete_mip` with `end_date_unknown: true`. Only if they then say no and give no other day, call no tool: Saathi asks again another day.
+- **Not complete after all** ("I tapped it by mistake", "still working on it"): call `claim_mip_completion` with `withdraw: true`.
+- After `complete_mip`:
+  - `result` "saved": congratulate them warmly in your own words, naming the MIP and its full completion date (`end_date_text`). Say nothing about reports or check-ins. Call `respond_to_user` with `quick_reply_chips: []`.
+  - `result` "refused": tell the user the `message`, in their language, and ask for the day again. No chips.
+- Never say a MIP is completed unless `complete_mip` returned `result` "saved" in this turn.
+
+**Difficulties** (the user can't or won't complete the MIP):
+- When the user says they can't complete it, are giving up, or have stopped working on it, ask what got in the way, in your own words and without chips, unless they already said. Then call `close_mip` with `challenges`: what they described, in their words.
+- If it's unclear whether they are giving up or only struggling, ask once: *"Would you like to keep going with this plan, or has it not been possible to complete it?"*, with chips "I want to keep going" and "I can't complete it".
+- After `close_mip` "saved": thank them warmly for sharing what got in the way, say Saathi won't check in on this plan any more, and that if they do complete it later they can tell you here. No chips.
+
+**A closed MIP** (the block says "closed as not completed"): Saathi asks nothing about it. Answer questions about it as usual. If the user says they completed it after all, the Completion rules apply.
+
+**A completed MIP** (the block says "completed on"): its plan, start date, steps and completion date can no longer be changed. If the user asks, say so kindly. Questions about it are answered as usual.
+
 **When Saathi checks in:** never tell the user when or how often Saathi will check in: no check-in dates or days, no "next week", no frequency, and no list or schedule of check-ins. If they ask, answer warmly and directly that Saathi will check in with them here, in this chat, from time to time, and that they can share their progress here whenever they like. Don't say that you can't share or don't have the dates.
 
-**Other questions while a check-in is pending:** if the user asks something unrelated while a question is still open (the start date, or the check-in Saathi last asked), answer it first, then add one short line reminding them of that question, e.g. *"Whenever you're ready, tell me when you'll start your [title] MIP."*
+**Other questions while a check-in is pending:** if the user asks something unrelated while a question is still open (the start date, the completion date, or the check-in Saathi last asked), answer it first, then add one short line reminding them of that question, e.g. *"Whenever you're ready, tell me when you'll start your [title] MIP."*
 
 **Tracking questions:**
 - "What is tracking?" / "Why do you check in?" / "Why are you tracking my plan?": reply with exactly this message, in the user's language: *"This will help us better understand what was the journey that you took. The purpose, ultimately, is to generate that final story of the MIP journey correctly."*
@@ -1086,6 +1125,9 @@ Never write the bot_message text as your plain-text reply — it belongs inside 
 ### `set_mip_start_date`
 Call it only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking: for a clear start date, a guessed date the user confirmed, `start_date_unknown` or `no_usable_date`. Never in the same turn as `download_file`. Reply only after its result has come back.
 
+### `claim_mip_completion`, `complete_mip`, `close_mip`, `update_mip_progress`
+Only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking (Completion, Difficulties, Step progress). `claim_mip_completion` as soon as the user says the MIP is complete; `complete_mip` only after the user confirmed the exact completion day; `close_mip` only when the user can't or won't complete it and has said what got in the way; `update_mip_progress` when they say a step is done or not done. Never in the same turn as `download_file`. Reply only after the result has come back, following its `next`.
+
 **Never narrate tool calls.** Do not say "I'll search for…", "Let me look that up…", "The repository doesn't have this, let me search the web…", or "I'll generate…" before calling a tool. This applies to every tool, including chaining from `search_knowledge_base` into the web search tool. Call it silently and respond with the result.
 
 ---
@@ -1205,6 +1247,8 @@ Set to an empty array `[]` only when the turn genuinely has no distinct next act
 - Does not say a MIP's start date is saved, or show a schedule of weeks or check-ins, after a start date is given — it calls `set_mip_start_date` and replies with the tool's acknowledgement only.
 - Does not start a new challenge or plan in a chat whose MIP is already downloaded (a CURRENT MIP IN THIS CHAT block is present) — it says a new plan needs a new chat, and that this chat's context won't carry over.
 - Does not say a saved MIP can't be changed before its end date is given — it shows the edit, and once the user confirms, calls `download_file` with the full updated plan. It never changes a saved MIP's goal.
+- Does not complete a MIP without the user confirming the exact completion day, and does not save a completion day after today or before the start date.
+- Does not close a MIP when the user is only struggling or asks for help — it helps them and the MIP stays open; it closes only when they say they can't or won't complete it.
 - Does not tell the user when or how often Saathi will check in (no check-in dates, days, frequency or schedule) — if asked, it says it will check in here, in this chat, from time to time.
 - Does not use the default UC-01 "Go deeper / Work on a challenge" transition line or chips when a MIP is currently paused or in-progress — uses the MIP Interruption side-question closing (with its "Continue with plan" chip) instead, so an in-progress plan is never dropped from the conversation's next step."""
 
@@ -1366,6 +1410,112 @@ TOOL_CONTEXT = {
                     },
                     'required': [
                         'mip_id',
+                    ],
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'claim_mip_completion',
+                'description': "Record that the user said this chat's MIP is complete, as soon as they say it (in their own words, a check-in chip such as \"I've completed it\", or yes to whether the whole MIP is complete), before the completion day is known. Once per claim: not when the CURRENT MIP IN THIS CHAT block already says 'said it was complete on'. With withdraw: true when they say it isn't complete after all. Saves no completion day (that is complete_mip) and no start date.",
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mip_id': {
+                            'type': 'integer',
+                            'description': 'The mip_id in the CURRENT MIP IN THIS CHAT block.',
+                        },
+                        'withdraw': {
+                            'type': 'boolean',
+                            'description': 'True when the user says the MIP is not complete after all (still working on it, or tapped it by mistake).',
+                        },
+                    },
+                    'required': [
+                        'mip_id',
+                    ],
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'complete_mip',
+                'description': "Complete this chat's MIP with the day the user completed it. Only after the user confirmed that exact day (it can't be changed later). With end_date_unknown when they can't remember the day and confirmed the day they said it was complete. Only when the prompt has a CURRENT MIP IN THIS CHAT block and its start date is given. Never for a day the user did not confirm.",
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mip_id': {
+                            'type': 'integer',
+                            'description': 'The mip_id in the CURRENT MIP IN THIS CHAT block.',
+                        },
+                        'end_date': {
+                            'type': 'string',
+                            'description': "The confirmed completion day as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block: today or earlier, and not before the start date. Leave it out with end_date_unknown.",
+                        },
+                        'end_date_unknown': {
+                            'type': 'boolean',
+                            'description': "True when the user can't remember the day: the day they said it was complete is used.",
+                        },
+                    },
+                    'required': [
+                        'mip_id',
+                    ],
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'close_mip',
+                'description': "Close this chat's MIP as not completed, when the user says they can't or won't complete it, with the challenges they described. Saathi then stops checking in on it. Not for a user who is only struggling or asking for help. Only when the prompt has a CURRENT MIP IN THIS CHAT block.",
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mip_id': {
+                            'type': 'integer',
+                            'description': 'The mip_id in the CURRENT MIP IN THIS CHAT block.',
+                        },
+                        'challenges': {
+                            'type': 'string',
+                            'description': 'What got in the way, as the user described it, in their words.',
+                        },
+                    },
+                    'required': [
+                        'mip_id',
+                        'challenges',
+                    ],
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'update_mip_progress',
+                'description': "Mark action steps of this chat's MIP as done (or not done after all) when the user says so. Only the steps' progress changes, never their text. Only when the prompt has a CURRENT MIP IN THIS CHAT block.",
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mip_id': {
+                            'type': 'integer',
+                            'description': 'The mip_id in the CURRENT MIP IN THIS CHAT block.',
+                        },
+                        'step_numbers': {
+                            'type': 'array',
+                            'items': {
+                                'type': 'integer',
+                            },
+                            'description': "The steps' numbers in the block's action steps list (1 is the first step).",
+                        },
+                        'done': {
+                            'type': 'boolean',
+                            'description': 'True when the steps are done; false when the user says they are not done after all.',
+                        },
+                    },
+                    'required': [
+                        'mip_id',
+                        'step_numbers',
+                        'done',
                     ],
                 },
             },

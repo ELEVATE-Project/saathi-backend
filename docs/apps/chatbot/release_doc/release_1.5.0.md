@@ -44,6 +44,21 @@
   the latest confirmed version (a confirmed earlier version too). Unchanged steps keep their
   progress, and a new length moves the planned end date and the next check-in. The bot
   never tells the user check-in dates or how often it checks in.
+- **MIP completion**: when the user says the MIP is complete, Saathi congratulates them,
+  records that day (new tool `claim_mip_completion`) and asks the completion day (the start
+  date first if it was never given). An approximate day is fine, and a day given with the
+  news isn't asked for again. Saathi always confirms the day before saving it with
+  `complete_mip`, because it can't be changed later. "Don't remember" or "not now" proposes
+  the day the user said it was complete. The MIP becomes completed, its tag shows Completed,
+  and its plan, start date and steps can no longer change. Every tracking check-in stops;
+  only the report check-ins remain. Until the day is given, the completion date is asked
+  daily from the next day.
+- **MIP closed (difficulties)**: when the user says they can't complete the MIP, Saathi
+  asks what got in the way, saves it (`close_mip`, `Mip.closure_notes`) and closes the MIP:
+  no more check-ins and no tag. A user who is only struggling gets help, and the MIP stays
+  open. A closed MIP can still be completed later.
+- **MIP step progress**: "I finished step 2" marks that action step done (`update_mip_progress`);
+  only the step's status changes. When every step is done, Saathi asks whether the MIP is complete.
 - **MIP check-ins when a chat opens**: when the user opens a chat whose MIP has a
   check-in due, Saathi sends it in the chat language with the rule's chips and saves it
   in the chat. The engine then schedules the next check-in. It runs when the

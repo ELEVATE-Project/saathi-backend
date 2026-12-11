@@ -178,14 +178,42 @@ MIP_START_DATE_MAX_INVALID_ATTEMPTS = 2
 MIP_HISTORY_REASON_START_DATE_INVALID = 'no usable start date given'               # an attempt is counted
 MIP_HISTORY_REASON_START_DATE_DEFAULTED = 'start date defaulted to creation date'  # after the last attempt
 
+# ── MIP completion, close and step progress (chatbot/services/mip/completion.py) ──
+# Why a change was refused; the bot's reply for each is in messages.py.
+MIP_COMPLETION_REFUSED_COMPLETED = 'MIP_COMPLETED'              # the end date is given: nothing changes any more
+MIP_COMPLETION_REFUSED_NO_START_DATE = 'NO_START_DATE'          # completing needs a start date first
+MIP_COMPLETION_REFUSED_INVALID = 'INVALID_DATE'                 # no date, or not a real date
+MIP_COMPLETION_REFUSED_FUTURE = 'FUTURE_DATE'                   # an end date after today
+MIP_COMPLETION_REFUSED_BEFORE_START = 'BEFORE_START_DATE'       # an end date before the start date
+MIP_COMPLETION_REFUSED_CLOSED = 'MIP_CLOSED'                    # closing a MIP that is already closed
+MIP_COMPLETION_REFUSED_NO_CHALLENGES = 'NO_CHALLENGES'          # closing needs the challenges the user described
+MIP_COMPLETION_REFUSED_UNKNOWN_STEP = 'UNKNOWN_STEP'            # a step number the plan doesn't have
+MIP_HISTORY_REASON_COMPLETION_CLAIMED = 'user said MIP is complete'
+MIP_HISTORY_REASON_COMPLETION_WITHDRAWN = 'user said MIP is not complete yet'
+MIP_HISTORY_REASON_COMPLETED = 'MIP completed'
+MIP_HISTORY_REASON_CLOSED = 'MIP closed, not completed'
+MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetails
+
 # ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
 # Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
 MIP_TOOL_SET_START_DATE = 'set_mip_start_date'
-MIP_TOOL_NAMES = frozenset({MIP_TOOL_SET_START_DATE})
+MIP_TOOL_CLAIM_COMPLETION = 'claim_mip_completion'
+MIP_TOOL_COMPLETE = 'complete_mip'
+MIP_TOOL_CLOSE = 'close_mip'
+MIP_TOOL_UPDATE_PROGRESS = 'update_mip_progress'
+MIP_TOOL_NAMES = frozenset({
+    MIP_TOOL_SET_START_DATE, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_COMPLETE, MIP_TOOL_CLOSE, MIP_TOOL_UPDATE_PROGRESS,
+})
 MIP_TOOL_ARG_MIP_ID = 'mip_id'
 MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
 MIP_TOOL_ARG_START_DATE_UNKNOWN = 'start_date_unknown'  # already started, can't remember the day
 MIP_TOOL_ARG_NO_USABLE_DATE = 'no_usable_date'          # replied to the question, but no date can be read
+MIP_TOOL_ARG_WITHDRAW = 'withdraw'                      # claim_mip_completion: not complete after all
+MIP_TOOL_ARG_END_DATE = 'end_date'                      # complete_mip: ISO date, YYYY-MM-DD
+MIP_TOOL_ARG_END_DATE_UNKNOWN = 'end_date_unknown'      # complete_mip: can't remember the day
+MIP_TOOL_ARG_CHALLENGES = 'challenges'                  # close_mip: what got in the way, in the user's words
+MIP_TOOL_ARG_STEP_NUMBERS = 'step_numbers'              # update_mip_progress: 1-based step numbers
+MIP_TOOL_ARG_DONE = 'done'                              # update_mip_progress: true = done, false = not done
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
@@ -201,6 +229,45 @@ MIP_TOOL_NEXT_START_DATE_REFUSED = (
     'no chips (quick_reply_chips []).'
 )
 MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Nothing was saved."
+MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION = (
+    "Reply with the acknowledgement as it is, in the chat's language. The user has said this MIP is complete: "
+    'if they already gave the day they completed it, confirm that exact day (it can\'t be changed once saved) with '
+    'quick_reply_chips ["Yes, that\'s right", "No, another date"]. Otherwise ask, in your own words, on which '
+    'day they completed it, saying an approximate day is fine; no example date and no chips (quick_reply_chips []).'
+)
+MIP_TOOL_NEXT_CLAIM_ASK_START_DATE = (
+    "Congratulate the user warmly, in your own words and in the chat's language, on completing the MIP. It has no "
+    'start date yet: ask on which day they started it, before the day they completed it; no chips '
+    '(quick_reply_chips []).'
+)
+MIP_TOOL_NEXT_CLAIM_ASK_END_DATE = (
+    "Congratulate the user warmly, in your own words and in the chat's language, on completing the MIP. If they "
+    'already gave the day they completed it, confirm that exact day in the same message (it can\'t be changed once '
+    'saved) with quick_reply_chips ["Yes, that\'s right", "No, another date"]. Otherwise ask on which day they '
+    'completed it, saying an approximate day is fine; no example date and no chips (quick_reply_chips []).'
+)
+MIP_TOOL_NEXT_CLAIM_WITHDRAWN = (
+    "Reply briefly and warmly that you've noted it's still in progress. No chips unless you offer a choice."
+)
+MIP_TOOL_NEXT_COMPLETED = (
+    "Congratulate the user warmly on completing the MIP, in your own words and in the chat's language, naming the "
+    'MIP (title) and its full completion date (end_date_text). Add no schedule and nothing about check-ins or '
+    'reports. Then call respond_to_user with quick_reply_chips [].'
+)
+MIP_TOOL_NEXT_CLOSED = (
+    "Thank the user warmly, in your own words and in the chat's language, for sharing what got in the way. Say "
+    "Saathi won't check in on this plan any more, and that if they do complete it later they can tell you here. "
+    'Then call respond_to_user with quick_reply_chips [].'
+)
+MIP_TOOL_NEXT_STEPS_SAVED = (
+    "Reply briefly and warmly in the chat's language about the step progress. If all_done is true and the MIP "
+    'is not completed, ask whether the whole MIP is complete, with quick_reply_chips ["Yes, it\'s complete", '
+    '"Not yet"].'
+)
+MIP_TOOL_NEXT_REFUSED = (
+    "Tell the user the message in the chat's language and, if a date is needed, ask for it again in your own "
+    'words; no chips (quick_reply_chips []). Nothing was saved.'
+)
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).

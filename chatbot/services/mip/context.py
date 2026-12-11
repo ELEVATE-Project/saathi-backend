@@ -16,6 +16,7 @@ from chatbot.constants.constants import (
     MIP_STEP_WEEK,
 )
 from chatbot.models import Mip
+from chatbot.models.enums import MipStatus
 from chatbot.services.mip.check_in_messages import _STATUS_TEXT, _details, _relative, previous_check_ins
 from chatbot.services.mip.start_date import format_day
 
@@ -66,9 +67,14 @@ def _mip_lines(mip, today):
     if mip.planned_end_date:
         lines.append(f'- planned end date: {_day(mip.planned_end_date)}, {_relative(mip.planned_end_date, today)}')
     if mip.completion_reported_on:
-        lines.append(f'- said it was complete on: {_day(mip.completion_reported_on)}')
+        pending = '' if mip.end_date else '; completion date not given yet'
+        lines.append(f'- said it was complete on: {_day(mip.completion_reported_on)}{pending}')
     if mip.end_date:
         lines.append(f'- completed on: {_day(mip.end_date)}')
+    if mip.status == MipStatus.CLOSED:
+        closed = timezone.localtime(mip.status_changed_at).date()
+        lines.append(f'- closed as not completed on {_day(closed)}; challenges they described: '
+                     f'{_one_line(mip.closure_notes) or "none given"}')
     last = previous_check_ins(mip, limit=1)
     if last:
         lines.append(f'- last check-in asked: {last[0].code}, {_relative(last[0].on, today)}')
