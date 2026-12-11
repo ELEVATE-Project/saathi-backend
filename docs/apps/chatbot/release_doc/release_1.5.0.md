@@ -24,9 +24,13 @@
 - **MIP tracking**: four new tables (`Mip`, `MipDetails`, `MipStory`,
   `MipCheckInRule`) store each user's MIP (the improvement plan Saathi
   generates), its status, its story report and its check-in rules.
-- **MIP saved on plan creation**: when Saathi offers the plan for download
-  (PDF + DOCX), the MIP is saved, whether or not the user downloads it.
-  - Only a complete plan with both files is saved.
+- **MIP saved on plan creation**: when the download of a complete plan starts, the MIP
+  is saved before its PDF and DOCX are rendered, so a failed render (e.g. Gotenberg down)
+  never stops it.
+  - Only a complete plan is saved. The rendered files are added to the MIP; a file that
+    failed shows as "not generated" in admin until a later download of the plan renders it.
+    When no file renders, the user sees "Download is not available right now. Please try
+    again later."
   - A chat holds one MIP by default. The bot's `CompanyBot.other_params.mip.max_per_chat`
     sets the limit; a bot without it uses the env var `MIP_DEFAULT_MAX_PER_CHAT`
     (1 when unset).
@@ -41,7 +45,8 @@
   chat (merge, remove or reword steps, change the objective, indicators or length). The goal
   can't be changed. Once they confirm, Saathi sends new PDF/DOCX files ("Your plan is updated
   and ready to download.") and saves the changes to the same MIP, so the MIP always holds
-  the latest confirmed version (a confirmed earlier version too). Unchanged steps keep their
+  the latest confirmed version (a confirmed earlier version too). The edit is saved before
+  the new files are rendered and replaces the old plan's files. Unchanged steps keep their
   progress, and a new length moves the planned end date and the next check-in. The bot
   never tells the user check-in dates or how often it checks in.
 - **MIP check-ins when a chat opens**: when the user opens a chat whose MIP has a
