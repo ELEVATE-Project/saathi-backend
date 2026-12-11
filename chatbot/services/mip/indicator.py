@@ -18,7 +18,8 @@ A story that is in progress or declined leaves the tag at Completed.
   at that moment by annotate_mip_tag. Nothing is stored on the chat.
 - Live replies that change the tag carry extra_content.mip_indicator {session, tag}
   (mip_indicator_extra), so the open page updates that chat without a refetch. Today only
-  MIP creation sends it; the BE-07 tools that change a MIP's status (start date saved,
+  MIP creation sends it; a status changed any other way (e.g. in the Django admin) shows the
+  next time the chat list loads. The BE-07 tools that change a MIP's status (start date saved,
   pause, resume, complete, close, reopen) and BE-13's story-generated step must send it too.
 
 A chat holds one MIP (one MIP per session); if it ever holds more, its latest MIP counts.

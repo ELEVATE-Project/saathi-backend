@@ -79,7 +79,14 @@
   MIP check-in message. The Saathi bot names it by route in
   `other_params.mip.check_in_bot_route`; without it, check-ins are sent with the
   rule's template wording.
-- No API changes. Admin: the MIP page shows the new start-date attempts, completion and
+- **MIP tag in the chat sidebar**: GET `/api/chatsession/` (list and detail) returns
+  `mip_tag` for each chat: `GENERATED`, `IN_PROGRESS` (started or paused), `COMPLETED`,
+  `STORY_GENERATED`, or `null` (no MIP, or a closed one). It is worked out from the chat's
+  latest MIP and its story on each request (`chatbot/services/mip/indicator.py`); nothing is
+  stored on the chat. The plan-download message's `extra_content.mip_indicator` is now
+  `{session, tag}` (was `{session, show}`), so the open page updates the tag live.
+  The frontend reads both.
+- No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
   its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
   the next check-in by hand. A due check-in is never sent to a MIP that no longer takes it.
