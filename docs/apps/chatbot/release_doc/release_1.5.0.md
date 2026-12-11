@@ -84,7 +84,8 @@
   `STORY_GENERATED`, or `null` (no MIP, or a closed one). It is worked out from the chat's
   latest MIP and its story on each request (`chatbot/services/mip/indicator.py`); nothing is
   stored on the chat. The plan-download message's `extra_content.mip_indicator` is now
-  `{session, tag}` (was `{session, show}`), so the open page updates the tag live.
+  `{session, tag}` (was `{session, show}`), and the replies that save a start date, complete
+  a MIP or close it carry it too, so the open page updates the tag live.
   The frontend reads both.
 - No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
