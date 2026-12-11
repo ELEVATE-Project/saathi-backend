@@ -16,6 +16,20 @@ CHAT_MSG_SESSION_FORBIDDEN = 'This chat is not available.'
 # WebSocket system message (event WS_EVENT_BOT_NOT_AVAILABLE) when bot_route is not the main bot of an active flow.
 WS_MSG_BOT_NOT_AVAILABLE = 'This chat is not available. Please reload the page and try again.'
 
+# ── MIP download (chatbot/services/response_handlers/common_handler.py) ─────
+# Download message of a MIP download when no file could be rendered (e.g. Gotenberg down and the DOCX upload failed).
+# The MIP (or the edit of it) is saved anyway; a later download renders the files and saves them on it. When at
+# least one file is rendered, the message is MIP_READY_MESSAGE or MSG_MIP_PLAN_UPDATED and a missing file is not
+# mentioned.
+MSG_MIP_DOWNLOAD_UNAVAILABLE = 'Download is not available right now. Please try again later.'
+# Download message of a later download that changed the chat's saved MIP (creation.update_mip_from_download).
+# The first download of a plan, and the unchanged plan downloaded again, get MIP_READY_MESSAGE (constants.py).
+MSG_MIP_PLAN_UPDATED = 'Your plan is updated and ready to download.'
+
+# ── MIP admin: file links (chatbot/admin/mip_admin.py _file_links) ──────────
+# Shown for a MipDetails.files / MipStory.files entry whose file was not rendered (yet).
+ADMIN_MSG_MIP_FILE_NOT_GENERATED = 'not generated'
+
 # ── MIP admin: check-in rule form (chatbot/admin/mip_admin.py) ──────────────
 ADMIN_MSG_MIP_RULE_SYNC_NOTE = (
     'Rules whose code is in chatbot/scripts/bot_setup/mip_check_in_rules.py are rewritten by the next '
