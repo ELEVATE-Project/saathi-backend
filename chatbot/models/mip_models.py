@@ -132,7 +132,8 @@ class MipCheckInRule(models.Model):
 class Mip(models.Model):
     """
     One row per generated MIP: identity + tracking state (design 4.3).
-    Created only when the plan is complete and both PDF and DOCX were rendered.
+    Created when a complete plan is downloaded, before its PDF and DOCX are rendered, so a
+    failed render never stops it; MipDetails.files gets each file once it is rendered.
     `id` is the MIP ID used in every API, the Mitra redirect and by Mitra.
     """
     profile = models.ForeignKey(
@@ -178,7 +179,17 @@ class Mip(models.Model):
     start_date = models.DateField(
         null=True,
         blank=True,
-        help_text="Day the user says they start. Editable until `end_date` is saved. Never set by the system.",
+        help_text="Day the user says they start. Editable until `end_date` is saved. The creation date when the "
+                  "user can't remember it, or after 2 replies with no usable date.",
+    )
+    start_date_invalid_attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Replies with no usable start date while none was saved; at 2 the creation date is used.",
+    )
+    completion_reported_on = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Day the user said the MIP is complete; the end-date question is asked from then on.",
     )
     end_date = models.DateField(
         null=True,
@@ -219,6 +230,11 @@ class Mip(models.Model):
     help_note_shown = models.BooleanField(
         default=False,
         help_text="Whether the one-time help note was sent.",
+    )
+    closure_notes = models.TextField(
+        null=True,
+        blank=True,
+        help_text="The difficulties the user described when the MIP was closed without being completed.",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)

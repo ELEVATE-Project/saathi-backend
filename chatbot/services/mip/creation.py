@@ -1,15 +1,17 @@
 """
 Save a MIP when its plan is downloaded (Saathi 1.5.0, BE-03a).
 
-Called from CommonResponseHandler._handle_freeflow_function_call right after
-the download_file tool's PDF and DOCX are rendered, i.e. when Saathi sends
-"Your plan is ready to download" with both files, whether or not the user
-then clicks a download button.
+Called from CommonResponseHandler._handle_freeflow_function_call as soon as the
+download_file tool arrives (the user clicked Download), before the PDF and DOCX
+are translated and rendered. The MIP never depends on its files: it is saved
+even when rendering fails (e.g. Gotenberg is down). save_mip_files then adds
+the files that were rendered; a file that failed stays None in MipDetails.files
+until a later download of the plan renders it (update_mip_from_download finds the MIP).
 
 A MIP is created only when the plan is complete (goal, objective, duration,
 action steps and the success indicators field, which may be an empty list because
 the user can remove every indicator; an absent field means an in-progress
-download, which is not saved), both files exist, the chat belongs to the
+download, which is not saved), the chat belongs to the
 profile (services/session_ownership.py), and the chat is below
 its MIP limit (CompanyBot.other_params.mip.max_per_chat; when the bot sets none,
 settings.MIP_DEFAULT_MAX_PER_CHAT from env MIP_DEFAULT_MAX_PER_CHAT, 1 when unset). The plan
@@ -19,7 +21,17 @@ chat language, and the rendered files are in that language.
 Mip.title is the tool's `title` ("[challenge], [school or organisation]") with
 any leading plan label such as "Improvement Plan — " removed; the goal when empty.
 
-next_check_in_rule / next_check_in_on stay empty here (BE-03b fills them).
+The first question is set in the same save (BE-03b): the check-in engine picks the flow's
+MIP_CREATED rule, ASK_START_DATE, due today, so the "MIP generated" history row already shows
+it. The caller (common_handler) then claims the first ask through the engine and sends the
+question; the engine moves the next question to ASK_START_DATE tomorrow.
+A later complete download in a chat that is at its MIP limit is an edit of that chat's MIP
+(update_mip_from_download; scope 1.5.0: a MIP's details can be changed until it is completed),
+also saved before the files are rendered: its title and details are replaced, a step whose
+action text is unchanged keeps its status, and a new length moves the planned end date and the
+next check-in. When the plan or title changed, the saved file links are cleared (they show the
+old plan) and save_mip_files adds the new ones; the unchanged plan downloaded again keeps its
+links until a new file replaces one. A MIP with its end date (completed) is not changed.
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
 admin filters and moderator scoping read it.
 Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
@@ -31,18 +43,21 @@ from typing import NamedTuple
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from chatbot.constants.constants import (
     DAYS_PER_MONTH, DAYS_PER_WEEK, DEFAULT_LANGUAGE_CODE, DURATION_UNIT_MONTH_PREFIX, DURATION_UNIT_WEEK_PREFIX,
     LOGGER_NAME, MIP_ARG_ACTION_PLAN, MIP_ARG_DURATION, MIP_ARG_GOAL, MIP_ARG_OBJECTIVE, MIP_ARG_SUCCESS_INDICATORS,
     MIP_ARG_TITLE, MIP_BARE_NUMBER_RE, MIP_DURATION_DAYS_MAX, MIP_DURATION_DAYS_MIN, MIP_DURATION_JOIN_RE,
     MIP_DURATION_PLUS_JOIN_RE, MIP_DURATION_RE, MIP_FIELDS, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_CREATED,
-    MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_ASK_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE,
+    MIP_HISTORY_REASON_PLAN_EDITED,
+    MIP_MAX_PER_CHAT_KEY, MIP_NUMBER_RE, MIP_OTHER_PARAMS_KEY, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS,
     MIP_STEP_STATUS_PENDING, MIP_STEP_WEEK, MIP_TITLE_LABEL_RE,
 )
-from chatbot.models import ChatSession, Mip, MipCheckInRule, MipDetails, Profile
+from chatbot.models import ChatSession, Mip, MipDetails, Profile
 from chatbot.models.enums import MipStatus
+from chatbot.services.mip import check_in_engine
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -53,10 +68,13 @@ _LANGUAGE_MAX = MipDetails._meta.get_field('language').max_length
 
 
 class MipFollowup(NamedTuple):
-    """What the download handler sends after it saved a MIP."""
+    """What the download handler sends after it saved a MIP, or saved a later download of the chat's MIP."""
     mip: Mip
-    question: tuple | None   # (message, chips) of the start-date question; None without an ASK_START_DATE rule
-    extra: dict              # extra_content that switches the chat's MIP indicator on
+    question: tuple | None   # (message, chips) of the first question; None when there is nothing to send
+    extra: dict              # extra_content: mip_ids and the chat's MIP tag in the sidebar (mip_indicator)
+    check_in: str | None = None   # code of the rule the question asks (its extra_content.check_in)
+    created: bool = True     # False: a later download of the chat's MIP (update_mip_from_download)
+    edited: bool = False     # with created=False: the download changed the saved plan or title
 
 
 def is_mip_download(arguments):
@@ -228,10 +246,28 @@ def get_max_per_chat(company_bot):
     return value
 
 
-def create_mip_from_download(*, chat_session, profile_id, company_bot, content, files, language):
+def _mip_files(files=None):
+    """
+    MipDetails.files: the saved dict (other keys kept) with both "pdf" and "docx" keys, as the DB constraint
+    requires. A file not rendered yet is None.
+    """
+    result = dict(files) if isinstance(files, dict) else {}
+    for key in (MIP_FILE_PDF, MIP_FILE_DOCX):
+        result[key] = result.get(key) or None
+    return result
+
+
+def create_mip_from_download(*, chat_session, profile_id, company_bot, content, language, files=None, flow=None,
+                             now=None):
     """
     Create the Mip and its MipDetails in one transaction. Returns the Mip, or
     None when the chat is already at its MIP limit or required data is missing.
+
+    Called before the plan's files are rendered, so `files` is usually None: MipDetails.files then
+    starts as {"pdf": None, "docx": None} and save_mip_files adds the rendered links.
+
+    With the chat's `flow`, the MIP is saved with its first question (ASK_START_DATE, due
+    today) from the check-in engine; without it, the next question stays empty.
     """
     if not chat_session:
         logger.warning('[mip] no chat; MIP not saved')
@@ -239,11 +275,10 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
     if not profile_id:
         logger.warning('[mip] no profile for chat %s; MIP not saved', chat_session.session)
         return None
-    if not (files or {}).get(MIP_FILE_PDF) or not (files or {}).get(MIP_FILE_DOCX):
-        logger.info('[mip] PDF or DOCX missing for chat %s; MIP not saved', chat_session.session)
-        return None
 
     max_per_chat = get_max_per_chat(company_bot)
+    today = timezone.localtime(now).date() if now else timezone.localdate()
+    rules = check_in_engine.active_rules(flow)
     with transaction.atomic():
         # Lock the chat row so two downloads at once can't both pass the limit check. The owner
         # is checked on this locked row, not on the copy loaded earlier in the turn, so a chat
@@ -275,6 +310,8 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
             title=content['title'],
             status=MipStatus.GENERATED,
         )
+        if rules:
+            check_in_engine.update_next_check_in(mip, today=today, rules=rules)
         mip._change_reason = MIP_HISTORY_REASON_CREATED
         mip.save()
 
@@ -285,7 +322,7 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
             duration_days=content['duration_days'],
             action_steps=content['action_steps'],
             success_indicators=content['success_indicators'],
-            files={MIP_FILE_PDF: files[MIP_FILE_PDF], MIP_FILE_DOCX: files[MIP_FILE_DOCX]},
+            files=_mip_files(files),
             language=(language or DEFAULT_LANGUAGE_CODE)[:_LANGUAGE_MAX],
         )
         details._change_reason = MIP_HISTORY_REASON_CREATED
@@ -294,6 +331,135 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
     logger.info('[mip] created MIP %s for chat %s (%s days, %s steps, language=%s)',
                 mip.pk, chat_session.session, content['duration_days'], len(content['action_steps']), language)
     return mip
+
+
+class MipEdit(NamedTuple):
+    """A later complete download saved on the chat's MIP (update_mip_from_download)."""
+    mip: Mip
+    edited: bool   # the plan or the title changed; False: the unchanged plan downloaded again
+
+
+def update_mip_from_download(*, chat_session, profile_id, content, now=None):
+    """
+    Save a later complete download of the chat's plan as an edit of the chat's latest MIP. Returns a
+    MipEdit(mip, edited), or None when the download can't change the MIP: no MIP in the chat, the profile
+    doesn't own the chat, or the MIP's end date is given (from then on its plan is final).
+
+    Called, like create_mip_from_download, when the user clicks Download, before the plan's files are
+    rendered, so the edit never depends on them; the caller adds the rendered files with save_mip_files.
+
+    The goal never changes once the MIP is created: the saved goal stays (the download path also renders
+    the files with it, see saved_mip_goal). The title and every other MipDetails field from the plan are
+    replaced; the language stays. A step whose action text is unchanged keeps its status (done or
+    pending); a new or reworded step is pending. When the plan or title changed, the saved file links are
+    cleared, because they show the old plan (history reason "user edited plan"). The unchanged plan
+    downloaded again changes nothing here: its links stay until save_mip_files replaces one. When the
+    plan's length changes and the MIP has a start date, the planned end date and the next check-in are
+    worked out again.
+    """
+    if not chat_session or not profile_id:
+        return None
+    today = timezone.localtime(now).date() if now else timezone.localdate()
+    with transaction.atomic():
+        locked = ChatSession.objects.select_for_update().only('id', 'profile', 'user_id').get(pk=chat_session.pk)
+        profile = Profile.objects.only('id', 'userid').filter(pk=profile_id).first()
+        if not is_session_owner(locked, profile):
+            logger.warning('[mip] profile %s does not own chat %s; MIP not updated', profile_id, chat_session.session)
+            return None
+        mip = (Mip.objects.select_for_update(of=('self',))
+               .select_related('details', 'next_check_in_rule')
+               .filter(chat_session_id=chat_session.pk)
+               .order_by('-created_at', '-pk')
+               .first())
+        if mip is None:
+            return None
+        if mip.end_date:
+            logger.info('[mip] MIP %s has its end date; its plan is not changed', mip.pk)
+            return None
+
+        details = mip.details
+        if content['goal'] != details.goal:
+            logger.info('[mip] MIP %s: the download changed the goal; the saved goal is kept', mip.pk)
+        plan = {
+            'objective': content['objective'], 'duration_days': content['duration_days'],
+            'action_steps': _keep_step_status(details.action_steps, content['action_steps']),
+            'success_indicators': content['success_indicators'],
+        }
+        plan_changed = any(getattr(details, field) != value for field, value in plan.items())
+        length_changed = details.duration_days != content['duration_days']
+        mip_changed = mip.title != content['title']
+        edited = plan_changed or mip_changed
+        if edited:
+            for field, value in plan.items():
+                setattr(details, field, value)
+            # The saved links show the old plan; save_mip_files adds this download's files.
+            details.files = {**_mip_files(details.files), MIP_FILE_PDF: None, MIP_FILE_DOCX: None}
+            details._change_reason = MIP_HISTORY_REASON_PLAN_EDITED
+            details.save()
+
+        mip.title = content['title']
+        if length_changed and mip.start_date:
+            mip.planned_end_date = check_in_engine.planned_end_date(mip.start_date, content['duration_days'])
+            check_in_engine.update_next_check_in(mip, today=today)
+            mip_changed = True
+        if mip_changed:
+            mip._change_reason = MIP_HISTORY_REASON_PLAN_EDITED
+            mip.save()
+
+    logger.info('[mip] %s MIP %s for chat %s (%s days, %s steps)',
+                'edited' if edited else 'unchanged plan downloaded again for', mip.pk, chat_session.session,
+                content['duration_days'], len(content['action_steps']))
+    return MipEdit(mip=mip, edited=edited)
+
+
+def save_mip_files(*, mip_id, pdf_url, docx_url, reason):
+    """
+    Save a download's rendered files on MIP `mip_id` and return its files dict. A rendered file replaces
+    the saved link; a file that failed this time (None) keeps the saved link, so a failed render never
+    removes a working one. Saved, with history reason `reason`, only when a link changed.
+    """
+    with transaction.atomic():
+        details = MipDetails.objects.select_for_update().get(mip_id=mip_id)
+        files = _mip_files(details.files)
+        for key, url in ((MIP_FILE_PDF, pdf_url), (MIP_FILE_DOCX, docx_url)):
+            if url:
+                files[key] = url
+        if files != details.files:
+            details.files = files
+            details._change_reason = reason
+            details.save()
+    missing = [key for key in (MIP_FILE_PDF, MIP_FILE_DOCX) if not files[key]]
+    logger.info('[mip] files of MIP %s: %s', mip_id,
+                f'{", ".join(missing)} not generated yet' if missing else 'pdf and docx saved')
+    return files
+
+
+def saved_mip_goal(chat_session):
+    """
+    The goal of the chat's MIP, or None when the chat has no MIP. A MIP's goal never changes once it is
+    created, so a later plan download in the chat is rendered and saved with this goal.
+    """
+    if not chat_session:
+        return None
+    return (MipDetails.objects.filter(mip__chat_session_id=chat_session.pk)
+            .order_by('-mip__created_at', '-mip__pk')
+            .values_list('goal', flat=True)
+            .first())
+
+
+def _keep_step_status(old_steps, new_steps):
+    """The new steps, each with the status of the old step that has the same action text (else pending)."""
+    status_by_action = {_step_key(step): step.get(MIP_STEP_STATUS)
+                        for step in (old_steps or []) if isinstance(step, dict)}
+    for step in new_steps:
+        status = status_by_action.get(_step_key(step))
+        if status:
+            step[MIP_STEP_STATUS] = status
+    return new_steps
+
+
+def _step_key(step):
+    return ' '.join(str(step.get(MIP_STEP_ACTION) or '').split()).casefold()
 
 
 class _BlankDefault(dict):
@@ -318,15 +484,12 @@ def rule_chips(rule):
     return [c for c in (rule.quick_reply_chips or []) if isinstance(c, str) and c.strip()]
 
 
-def get_start_date_question(flow, title):
+def first_question(rule, title):
     """
-    (message, chips) from the flow's active ASK_START_DATE rule, or None when there is no such rule.
-    This is the first ask, sent right after the download, so it is the rule's fixed template; later
-    asks of the same rule are written by check_in_messages.compose_check_in.
+    (message, chips) of the MIP's first question (its next-question rule, ASK_START_DATE), or None
+    without a rule or with an empty message. This is the first ask, sent right after the download,
+    so it is the rule's fixed template; later asks are written by check_in_messages.compose_check_in.
     """
-    if flow is None:
-        return None
-    rule = MipCheckInRule.objects.filter(flow=flow, code=MIP_RULE_ASK_START_DATE, is_active=True).first()
     if rule is None:
         return None
     message = render_rule_message(rule.message_template, title).strip()

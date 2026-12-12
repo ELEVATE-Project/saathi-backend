@@ -24,13 +24,54 @@
 - **MIP tracking**: four new tables (`Mip`, `MipDetails`, `MipStory`,
   `MipCheckInRule`) store each user's MIP (the improvement plan Saathi
   generates), its status, its story report and its check-in rules.
-- **MIP saved on plan creation**: when Saathi offers the plan for download
-  (PDF + DOCX), the MIP is saved, whether or not the user downloads it.
-  - Only a complete plan with both files is saved.
+- **MIP saved on plan creation**: when the download of a complete plan starts, the MIP
+  is saved before its PDF and DOCX are rendered, so a failed render (e.g. Gotenberg down)
+  never stops it.
+  - Only a complete plan is saved. The rendered files are added to the MIP; a file that
+    failed shows as "not generated" in admin until a later download of the plan renders it.
+    When no file renders, the user sees "Download is not available right now. Please try
+    again later."
   - A chat holds one MIP by default. The bot's `CompanyBot.other_params.mip.max_per_chat`
     sets the limit; a bot without it uses the env var `MIP_DEFAULT_MAX_PER_CHAT`
     (1 when unset).
-  - Saathi then asks for the start date (Today / Tomorrow / Pick a date).
+  - Saathi then asks for the start date. The question has no chips; the user types the date.
+- **MIP start date from chat**: the Saathi bot saves the date the user types with its new
+  tool `set_mip_start_date`, then confirms it ("Got it! Your [MIP title] MIP starts
+  9 December 2026. I'll check in with you from here."). The MIP moves to started, its
+  planned end date and next check-in are set, and the chat's sidebar tag changes to
+  In progress. After two replies with no usable date, the MIP's creation date is used.
+  Every reply in a chat with a MIP gets the MIP's saved facts in the bot's prompt.
+- **MIP edits**: until the MIP's end date is given, the user can change the saved plan in its
+  chat (merge, remove or reword steps, change the objective, indicators or length). The goal
+  can't be changed. Once they confirm, Saathi sends new PDF/DOCX files ("Your plan is updated
+  and ready to download.") and saves the changes to the same MIP, so the MIP always holds
+  the latest confirmed version (a confirmed earlier version too). The edit is saved before
+  the new files are rendered and replaces the old plan's files. Unchanged steps keep their
+  progress, and a new length moves the planned end date and the next check-in. The bot
+  never tells the user check-in dates or how often it checks in.
+- **MIP completion**: when the user says the MIP is complete, Saathi congratulates them,
+  records that day (new tool `claim_mip_completion`) and asks the completion day (the start
+  date first if it was never given). An approximate day is fine, and a day given with the
+  news isn't asked for again. Saathi always confirms the day before saving it with
+  `complete_mip`, because it can't be changed later. "Don't remember" or "not now" proposes
+  the day the user said it was complete. The MIP becomes completed, its tag shows Completed,
+  and its plan, start date and steps can no longer change. Every tracking check-in stops;
+  only the report check-ins remain. Until the day is given, the completion date is asked
+  daily from the next day.
+- **MIP closed (difficulties)**: when the user says they can't complete the MIP, Saathi
+  asks what got in the way, saves it (`close_mip`, `Mip.closure_notes`) and closes the MIP:
+  no more check-ins and no tag. A user who is only struggling gets help, and the MIP stays
+  open. A closed MIP can still be completed later.
+- **MIP step progress**: "I finished step 2" marks that action step done (`update_mip_progress`);
+  only the step's status changes. When every step is done, Saathi asks whether the MIP is complete.
+- **MIP check-ins when a chat opens**: when the user opens a chat whose MIP has a
+  check-in due, Saathi sends it in the chat language with the rule's chips and saves it
+  in the chat. The engine then schedules the next check-in. It runs when the
+  frontend loads the chat's history (`GET /api/companychat/?session=`) and after the
+  WebSocket `authenticate` of an existing chat (Celery task
+  `mip_tasks.send_due_mip_messages`). Each MIP is asked at most once a day.
+  Report check-ins (`REPORT_REMINDER`, `REPORT_CONTINUE`) are not sent while
+  `MIP_SEND_STORY_CHECK_INS` is off.
 - **Bot configuration in code**: the five Saathi bots (title, MIP summary,
   MIP check-in writer, profile, saathi) are now set up from `chatbot/scripts/bot_setup/`, one script
   per bot, covering prompt, tools, settings, languages, voices, vernaculars,
@@ -43,7 +84,19 @@
   MIP check-in message. The Saathi bot names it by route in
   `other_params.mip.check_in_bot_route`; without it, check-ins are sent with the
   rule's template wording.
-- No API, admin or Celery changes.
+- **MIP tag in the chat sidebar**: GET `/api/chatsession/` (list and detail) returns
+  `mip_tag` for each chat: `GENERATED`, `IN_PROGRESS` (started or paused), `COMPLETED`,
+  `STORY_GENERATED`, or `null` (no MIP, or a closed one). It is worked out from the chat's
+  latest MIP and its story on each request (`chatbot/services/mip/indicator.py`); nothing is
+  stored on the chat. The plan-download message's `extra_content.mip_indicator` is now
+  `{session, tag}` (was `{session, show}`), and the replies that save a start date, complete
+  a MIP or close it carry it too, so the open page updates the tag live.
+  The frontend reads both.
+- No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
+  closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
+  its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
+  the next check-in by hand. A due check-in is never sent to a MIP that no longer takes it.
+  Celery: the new task `mip_tasks.send_due_mip_messages` above.
 
 ---
 
@@ -115,6 +168,18 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 
 </details>
 
+<details markdown="1">
+<summary>0112</summary>
+
+| Migration | Changes |
+|---|---|
+| `0112_mip_tracking_fields` | `chatbot_mip` + history: adds `start_date_invalid_attempts` (default 0), `completion_reported_on` and `closure_notes` (nullable) |
+
+Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_backfill`
+(drops the three columns and their values).
+
+</details>
+
 ---
 
 ## Dependencies
@@ -122,7 +187,11 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: one new: `MIP_DEFAULT_MAX_PER_CHAT=1` (default, as in `sample.env`). It is
+- **Env vars**: two new.
+  - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
+    false). Leave it false until the story capture work ships: it decides whether the report
+    check-ins are sent when a chat opens.
+  - `MIP_DEFAULT_MAX_PER_CHAT=1` (default, as in `sample.env`). It is
   the MIP limit per chat for a bot whose `other_params.mip` sets no `max_per_chat`. Add
   it to the backend's environment config before deploying
   ([pre-deploy step 3](#pre-deploy-checklist)); when it is missing or empty the backend also uses 1.
@@ -160,13 +229,14 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 
     </details>
 
-3.  **Add the new `.env` value.** Every deploy writes `.env` from the backend's
-    environment config, so add the value to that config, not to `.env` on the
+3.  **Add the new `.env` values.** Every deploy writes `.env` from the backend's
+    environment config, so add the values to that config, not to `.env` on the
     host (a host edit is lost on the next deploy).
 
     | Key | Value |
     |---|---|
     | `MIP_DEFAULT_MAX_PER_CHAT` | `1` |
+    | `MIP_SEND_STORY_CHECK_INS` | `false` |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
     checks that the value reached `.env`.
@@ -279,6 +349,7 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
     cd /opt/deployment/backend/saathi-service/saathi-backend-service
     uv run --frozen python manage.py showmigrations chatbot | tail -4   # 0105–0108 all [X]
     grep '^MIP_DEFAULT_MAX_PER_CHAT=' .env                              # MIP_DEFAULT_MAX_PER_CHAT=1
+    grep '^MIP_SEND_STORY_CHECK_INS=' .env                              # MIP_SEND_STORY_CHECK_INS=false
     uv run --frozen python manage.py shell -c \
       "from django.conf import settings; print(settings.MIP_DEFAULT_MAX_PER_CHAT)"   # 1
     uv run --frozen python manage.py shell -c \
