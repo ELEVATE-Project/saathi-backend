@@ -35,6 +35,9 @@ To change the prompt or settings, follow these steps:
      search, no web search. bot_temperature 0.7 for varied wording (Haiku 5.5
      ignores it). No languages, voices or vernaculars: the text is English and
      is translated when sent.
+2. GATEWAY_MODELS: the model for each gateway provider. The sync script's
+   --provider picks one (default openrouter, as in SETTINGS); --provider
+   anthropic writes anthropic / claude-haiku-5-5. Nothing else changed.
 """
 
 RELEASE = '1.5.0'
@@ -209,4 +212,11 @@ SETTINGS = {
     'enable_cache': False,
     'cache_ttl': None,
     'cache_targets': [],
+}
+
+# Model per gateway provider. The sync script's --provider picks one (default openrouter, the provider in
+# SETTINGS) and writes it as gateway_provider / gateway_model.
+GATEWAY_MODELS = {
+    'openrouter': 'anthropic/claude-haiku-5.5',
+    'anthropic': 'claude-haiku-5-5',
 }

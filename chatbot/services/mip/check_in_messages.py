@@ -19,12 +19,13 @@ template. The chips always come from the rule, never from the LLM.
 
 Callers:
 - The first ASK_START_DATE question, sent right after the download, is the rule's
-  fixed template (creation.get_start_date_question). It is saved with
+  fixed template (creation.first_question). It is saved with
   check_in_extra_content, like every check-in, so later asks can see it.
-- The check-in engine (BE-05, not built yet) calls compose_check_in for every
-  question it sends when a chat opens. It translates the text, saves it with
-  check_in_extra_content, then sends it, the same way as the start-date question in
-  common_handler._send_mip_start_date_question (saved first, so a failed send loses nothing).
+- Sending due questions when a chat opens (BE-05, not built yet) calls compose_check_in
+  for every question it sends. It first claims the ask with
+  check_in_engine.record_check_in_ask (sends nothing when that returns None), then
+  translates the text, saves it with check_in_extra_content and sends it, the same way as
+  the start-date question in common_handler (saved first, so a failed send loses nothing).
 
 The writer gets one user message: TODAY, CHECK-IN, MIP, PREVIOUS CHECK-INS, RECENT
 CONVERSATION. Its prompt names these sections. A conversation that ends with a user
@@ -52,6 +53,7 @@ from chatbot.llm_models.llm_gateway import (
 )
 from chatbot.models import CompanyBot, CompanyChat, MipStory
 from chatbot.models.enums import MipStatus, MipStoryStatus
+from chatbot.services.mip.check_in_engine import check_in_rows
 from chatbot.services.mip.creation import render_rule_message, rule_chips
 from chatbot.utils.chat_utils import format_message_as_per_openai_format
 from chatbot.utils.usage_utils import track_session_usage
@@ -110,7 +112,7 @@ def compose_check_in(mip, rule, *, today=None, previous=None):
 
 def previous_check_ins(mip, limit=MIP_CHECK_IN_PREVIOUS_LIMIT):
     """The latest check-ins saved in the MIP's chat for this MIP, newest first."""
-    rows = (_check_in_rows(mip)
+    rows = (check_in_rows(mip)
             .order_by('-created_at', '-id')
             .values('created_at', 'message', 'other_params')[:limit])
     return [
@@ -163,7 +165,7 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
         lines.append('- start date: not given yet')
     if mip.planned_end_date:
         lines.append(f'- planned end date: {_day(mip.planned_end_date)} ({_relative(mip.planned_end_date, today)})')
-    reported = getattr(mip, 'completion_reported_on', None)   # added with the completion tools (BE-07)
+    reported = mip.completion_reported_on
     if reported:
         lines.append(f'- said it was complete on: {_day(reported)} ({_relative(reported, today)})')
     if mip.end_date:
@@ -187,7 +189,7 @@ def _write(mip, rule, today, template, chips, previous):
         return None, 'no check-in writer bot'
     if previous is None:
         previous = previous_check_ins(mip)
-        asked_before = _check_in_rows(mip).filter(
+        asked_before = check_in_rows(mip).filter(
             **{f'other_params__{EXTRA_CONTENT_KEY}__{MIP_CHECK_IN_KEY}': rule.code}).count()
     else:
         previous = list(previous)
@@ -273,15 +275,6 @@ def _message_problem(text):
     if '{' in text or '}' in text:
         return 'message has a placeholder left'
     return None
-
-
-def _check_in_rows(mip):
-    """Saved check-in messages about this MIP in its chat."""
-    return CompanyChat.objects.filter(**{
-        'session': mip.chat_session.session,
-        f'other_params__{EXTRA_CONTENT_KEY}__has_key': MIP_CHECK_IN_KEY,
-        f'other_params__{EXTRA_CONTENT_KEY}__{MIP_IDS_KEY}__contains': [mip.pk],
-    })
 
 
 def _made_report_before(mip):

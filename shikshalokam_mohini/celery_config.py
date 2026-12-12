@@ -18,5 +18,6 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks([
     'chatbot.celery_tasks.common_chat_tasks',
     'chatbot.celery_tasks.flow_tasks',
-    'chatbot.celery_tasks.title_tasks'
+    'chatbot.celery_tasks.title_tasks',
+    'chatbot.celery_tasks.mip_tasks',
 ])

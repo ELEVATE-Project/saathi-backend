@@ -29,7 +29,7 @@ rolls everything back. It refuses (exit 2) to remove a tool or parameter, or to
 make one newly required, unless --allow-breaking is passed.
 
 Usage (from saathi-backend):
-    uv run --frozen python chatbot/scripts/bot_setup/sync_saathi_bot.py --company <slug> [--apply] [--yes]
+    uv run --frozen python chatbot/scripts/bot_setup/sync_saathi_bot.py --company <slug> [--provider anthropic] [--apply] [--yes]
 Locally (workspace root):
     ./dev.sh backend-script chatbot/scripts/bot_setup/sync_saathi_bot.py --company shikshalokamstaging
 """

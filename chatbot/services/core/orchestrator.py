@@ -89,6 +89,12 @@ class ChatOrchestrator:
                 )
                 prompt_to_use += f'\n\nCurrently finalized sources (update via respond_to_user.finalized_sources when user accepts or rejects content):\n{sources_block}'
 
+            # The chat's MIP facts (only a chat with a MIP), so the bot's MIP tools get the right mip_id and dates.
+            from chatbot.services.mip.context import mip_context_block
+            mip_block = mip_context_block(session_id)
+            if mip_block:
+                prompt_to_use += f'\n\n{mip_block}'
+
             # Get response using strategy
             response_params = {
                 'system_prompt': prompt_to_use,

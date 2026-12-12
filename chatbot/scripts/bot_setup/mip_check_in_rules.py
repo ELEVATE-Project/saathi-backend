@@ -32,8 +32,9 @@ check_in_messages.compose_check_in. Engine rules beyond the schedule fields:
   date of a MIP that isn't completed, whatever the user answered at the end
   check-in; first ask 3 days later.
 - ASK_END_DATE: first asked in the chat when the user says the MIP is done
-  (by the bot); the re-asks start the day after the planned end date, or the
-  day after the claim when that is later or there is no planned end date.
+  (by the bot, after the claim_mip_completion tool); the re-asks are daily
+  from the day after the claim. A MIP with no start date is asked its start
+  date first.
 
 RETIRED_CODES are rules this file no longer manages: sync_saathi_bot.py sets
 an existing row inactive (never deletes it) and never creates one.
@@ -79,6 +80,9 @@ an existing row inactive (never deletes it) and never creates one.
    - REPORT_REMINDER and REPORT_CONTINUE: weekly (were daily).
    - No chips on date questions; midpoint and end copy and chips from
      Plans/messages.md.
+5. Completion (engine only, no rule data change): ASK_END_DATE re-asks
+   daily from the day after the claim, no longer only after the planned end.
+   A closed MIP is asked nothing, even after a claim.
 """
 
 FLOW_ROUTE = 'saathi'
