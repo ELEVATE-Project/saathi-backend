@@ -361,6 +361,11 @@ AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY')
 # (chatbot/services/mip/creation.py, get_max_per_chat). Default 1, also when empty; never less than 1.
 MIP_DEFAULT_MAX_PER_CHAT = max(int((os.getenv('MIP_DEFAULT_MAX_PER_CHAT') or '').strip() or 1), 1)
 
+# Whether the check-ins sent when a chat opens include the report (story) ones: REPORT_REMINDER and
+# REPORT_CONTINUE (chatbot/services/mip/due_check_ins.py). Off until the story work handles their
+# "Share now" / "Later" / "Continue" replies; they stay due meanwhile and are sent once it is on.
+MIP_SEND_STORY_CHECK_INS = (os.getenv('MIP_SEND_STORY_CHECK_INS') or 'false').strip().lower() == 'true'
+
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Your Project API',
     'DESCRIPTION': 'Your project description',

@@ -1,3 +1,5 @@
+import logging
+
 import django_filters
 from django.db.models import OuterRef, Q, Subquery
 from rest_framework import generics
@@ -6,12 +8,14 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
 from chatbot.chat_auth import IsVerifiedCaller, VerifiedTokenAuthentication
+from chatbot.constants.constants import CHAT_HISTORY_SESSION_PARAM, LOGGER_NAME
 from chatbot.filter.drf_filter import ChatSessionProfileFilter
 from chatbot.parsers import StrictJSONParser
 from chatbot.models import ChatSession, BotVernacular, SessionFlowName
 from chatbot.models.company_models import CompanyChat, CompanyChatFeedback, Flow
 from chatbot.serializer.base_serializer import ChatSessionSerializer
 from chatbot.services.chat_bot_access import chat_bots
+from chatbot.services.mip.due_check_ins import chat_was_quiet, send_due_check_ins
 from chatbot.services.mip.indicator import annotate_mip_tag
 from chatbot.serializer.company_serializer import (
     CompanyBotSerializer, BotVernacularSerializer,
@@ -20,6 +24,8 @@ from chatbot.serializer.company_serializer import (
 from chatbot.serializer.profile_serializer import (
     CompanyChatSerializer, CompanyChatFeedbackSerializer
 )
+
+logger = logging.getLogger(LOGGER_NAME)
 
 
 def _with_latest_feedback(queryset):
@@ -65,6 +71,27 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
 
     def get_queryset(self):
         return super().get_queryset().order_by('created_at')
+
+    def list(self, request, *args, **kwargs):
+        self._send_due_mip_check_ins(request)
+        return super().list(request, *args, **kwargs)
+
+    def _send_due_mip_check_ins(self, request):
+        """
+        BE-05: when the frontend loads a chat's history (?session=, first page), send that chat's due
+        MIP check-ins first (services/mip/due_check_ins.py), so they come back as its latest messages.
+        Only for the caller's own chat, and only when the chat has been quiet: the frontend also calls
+        this right after each bot reply. Never stops the history from loading.
+        """
+        session_id = request.query_params.get(CHAT_HISTORY_SESSION_PARAM)
+        offset_param = getattr(self.paginator, 'offset_query_param', None)
+        if not session_id or request.query_params.get(offset_param, '0') not in ('', '0'):
+            return
+        try:
+            if self.owned_sessions().filter(session=session_id).exists() and chat_was_quiet(session_id):
+                send_due_check_ins(session_id)
+        except Exception:
+            logger.exception('[mip] due check-ins for chat %s failed while loading its history', session_id)
 
 
 class CompanyChatRetrieveUpdateDestroyView(OwnedChatMixin, generics.RetrieveAPIView):

@@ -43,6 +43,9 @@ fields.
    blank value renders empty, which CONTEXT treats as "missing".
    CONTEXT, TOOL_CONTEXT, settings, voices, vernaculars and FLOW are
    unchanged.
+3. GATEWAY_MODELS: the model for each gateway provider. The sync script's
+   --provider picks one (default openrouter, as in SETTINGS); --provider
+   anthropic writes anthropic / claude-haiku-5-5. Nothing else changed.
 """
 
 import copy
@@ -359,4 +362,11 @@ SETTINGS = {
     'enable_cache': False,
     'cache_ttl': None,
     'cache_targets': [],
+}
+
+# Model per gateway provider. The sync script's --provider picks one (default openrouter, the provider in
+# SETTINGS) and writes it as gateway_provider / gateway_model.
+GATEWAY_MODELS = {
+    'openrouter': 'anthropic/claude-haiku-5.5',
+    'anthropic': 'claude-haiku-5-5',
 }
