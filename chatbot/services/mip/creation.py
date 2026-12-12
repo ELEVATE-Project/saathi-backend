@@ -32,6 +32,8 @@ action text is unchanged keeps its status, and a new length moves the planned en
 next check-in. When the plan or title changed, the saved file links are cleared (they show the
 old plan) and save_mip_files adds the new ones; the unchanged plan downloaded again keeps its
 links until a new file replaces one. A MIP with its end date (completed) is not changed.
+Two downloads in one chat can render at the same time: save_mip_files saves a download's files only
+while the saved plan is still the plan they show, so an older render never replaces a newer plan's files.
 Mip.company is the company of the chat's bot (`company_bot`), set once here; the
 admin filters and moderator scoping read it.
 Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
@@ -75,6 +77,7 @@ class MipFollowup(NamedTuple):
     check_in: str | None = None   # code of the rule the question asks (its extra_content.check_in)
     created: bool = True     # False: a later download of the chat's MIP (update_mip_from_download)
     edited: bool = False     # with created=False: the download changed the saved plan or title
+    plan: dict | None = None   # the plan content this download saved and renders (save_mip_files checks it)
 
 
 def is_mip_download(arguments):
@@ -412,14 +415,23 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
     return MipEdit(mip=mip, edited=edited)
 
 
-def save_mip_files(*, mip_id, pdf_url, docx_url, reason):
+def save_mip_files(*, mip_id, pdf_url, docx_url, reason, plan):
     """
     Save a download's rendered files on MIP `mip_id` and return its files dict. A rendered file replaces
     the saved link; a file that failed this time (None) keeps the saved link, so a failed render never
     removes a working one. Saved, with history reason `reason`, only when a link changed.
+
+    `plan` is the content the files were rendered from (MipFollowup.plan). Two downloads in one chat can
+    run at once, and the older one can finish rendering last: when the saved plan is no longer `plan`,
+    nothing is saved, so an older plan's files never replace the newer plan's.
     """
     with transaction.atomic():
         details = MipDetails.objects.select_for_update().get(mip_id=mip_id)
+        # Read after the lock, so a title edited by the newer download is seen.
+        title = Mip.objects.values_list('title', flat=True).get(pk=mip_id)
+        if _plan_key(title, details) != _plan_key(plan['title'], plan):
+            logger.info('[mip] files of MIP %s not saved: the plan changed while they were rendered', mip_id)
+            return _mip_files(details.files)
         files = _mip_files(details.files)
         for key, url in ((MIP_FILE_PDF, pdf_url), (MIP_FILE_DOCX, docx_url)):
             if url:
@@ -456,6 +468,20 @@ def _keep_step_status(old_steps, new_steps):
         if status:
             step[MIP_STEP_STATUS] = status
     return new_steps
+
+
+def _plan_key(title, plan):
+    """
+    What a plan's files show: title, goal, objective, length, each step's action and week, and the success
+    indicators. `plan` is MipDetails or a content dict. Step status is left out: the files don't show it,
+    and marking a step done must not stop a download's files being saved.
+    """
+    def get(field):
+        return plan.get(field) if isinstance(plan, dict) else getattr(plan, field)
+    steps = tuple((step.get(MIP_STEP_ACTION), step.get(MIP_STEP_WEEK))
+                  for step in (get('action_steps') or []) if isinstance(step, dict))
+    return (title, get('goal'), get('objective'), get('duration_days'), steps,
+            tuple(get('success_indicators') or []))
 
 
 def _step_key(step):

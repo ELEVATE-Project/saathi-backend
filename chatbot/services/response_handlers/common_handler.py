@@ -1032,7 +1032,7 @@ class CommonResponseHandler(BaseResponseHandler):
             return MipFollowup(
                 mip=edit.mip, question=None,
                 extra={MIP_IDS_KEY: [edit.mip.pk], **mip_indicator_extra(session_id, mip_tag(edit.mip.status))},
-                created=False, edited=edit.edited,
+                created=False, edited=edit.edited, plan=content,
             )
 
         rule = mip.next_check_in_rule
@@ -1062,6 +1062,7 @@ class CommonResponseHandler(BaseResponseHandler):
                 **mip_indicator_extra(session_id, mip_tag(mip.status)),
             },
             check_in=rule.code if rule is not None else None,
+            plan=content,
         )
 
     def _keep_saved_mip_goal(self, arguments, original_arguments, chat_session):
@@ -1247,13 +1248,14 @@ class CommonResponseHandler(BaseResponseHandler):
             # Add the rendered files to the MIP. A file that failed stays missing on a new or edited MIP
             # (an edit cleared the old plan's links), and keeps its earlier link when the unchanged plan
             # is downloaded again. The user is not told which file is missing (see the message below);
-            # a later download adds it.
+            # a later download adds it. Not saved when a newer download changed the plan meanwhile.
             if mip_followup:
                 try:
                     save_mip_files(
                         mip_id=mip_followup.mip.pk, pdf_url=pdf_url, docx_url=docx_url,
                         reason=(MIP_HISTORY_REASON_FILES_SAVED if mip_followup.created or mip_followup.edited
                                 else MIP_HISTORY_REASON_PLAN_FILES),
+                        plan=mip_followup.plan,
                     )
                 except Exception:
                     logger.exception('[download_file] saving the files of MIP %s failed', mip_followup.mip.pk)
