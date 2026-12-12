@@ -63,12 +63,16 @@ MIP_MSG_COMPLETION_NO_START_DATE = 'I need the day you started this MIP before I
 MIP_MSG_END_DATE_INVALID = "That doesn't look like a completion date I can use."
 MIP_MSG_END_DATE_FUTURE = "The completion date can't be after today."
 MIP_MSG_END_DATE_BEFORE_START = "The completion date can't be before {start_date}, the day this MIP started."
+MIP_MSG_END_DATE_BEFORE_CREATION = "The completion date can't be before {created_on}, the day this MIP was made."
 MIP_MSG_CLOSE_ALREADY_CLOSED = 'This MIP is already closed as not completed.'
 MIP_MSG_CLOSE_NO_CHALLENGES = 'Please share what got in the way before I close this MIP.'
 MIP_MSG_STEP_UNKNOWN = "This plan has no step {steps}. It has steps 1 to {count}."
 MIP_MSG_COMPLETION_NOT_CLAIMED = "This MIP isn't marked as complete yet."
-# The one question Saathi asks before a completion day is saved (complete_mip step 1).
-MIP_MSG_CONFIRM_COMPLETION = "So you completed your {title} MIP on {end_date}? Once saved, this date can't be changed."
+# The congratulation the bot relays once complete_mip saved the completion date: the day the user gave, or (they
+# don't remember it) the day they said it was complete.
+MIP_MSG_COMPLETED = "Congratulations on completing your {title} MIP on {end_date}! That's a great achievement."
+MIP_MSG_COMPLETED_REPORTED_DAY = ("Congratulations on completing your {title} MIP! I've saved {end_date}, the day you "
+                                  'told me it was complete, as its completion date.')
 # ── MIP bot tools: results the bot gets when a tool can't run (chatbot/services/mip/tools.py) ──
 MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
 MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'

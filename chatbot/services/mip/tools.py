@@ -8,8 +8,10 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   acknowledgement built from the MIP title and the saved date, so the reply states exactly what was saved.
 - claim_mip_completion {mip_id, withdraw?}: the user said the MIP is complete (or not, after all);
   completion.claim_completion. The result says whether the start date is still needed.
-- complete_mip {mip_id, end_date | end_date_unknown}: the completion date, in two steps (below);
-  completion.complete_mip. The tag becomes Completed.
+- complete_mip {mip_id, end_date | end_date_unknown}: saves the completion date in one step, with no
+  confirmation question: the day the user gave, or (they don't remember it) the day they said it was complete;
+  completion.complete_mip, which needs their completion claim first. The result carries the congratulation the
+  bot relays. The tag becomes Completed.
 - close_mip {mip_id, challenges}: the user can't complete it; completion.close_mip. The tag goes.
 - update_mip_progress {mip_id, step_numbers, done}: marks steps done or not done; completion.update_steps.
 - suggest_new_chat {new_challenge, known_details?}: the user wants a new challenge or plan in a chat that
@@ -17,14 +19,9 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   gets extra_content.action {type: NEW_CHAT, label, carry_text}: saathi-frontend shows a "Start a new chat"
   button that opens a new chat and sends carry_text (the request plus those details) as its first message.
 
-complete_mip never saves on the model's call alone. Step 1 records the day in Mip.pending_confirmation
-(completion.ask_completion_confirmation) and returns result "confirm" with the fixed question the user is asked
-once ("So you completed your [title] MIP on [day]? ..."). Step 2, the same call in a later turn, saves only when
-the server's own chat records show that Saathi's reply (with the question) came after it was recorded and that
-the user's current message is their first message since then: their answer to that question
-(_answered_question). Anything else asks again.
 claim_mip_completion, complete_mip and close_mip are refused in a turn that holds retrieved text (KB chunks,
-web results: `untrusted_context`), so text from a document or web page can't start or confirm any of them.
+web results: `untrusted_context`), so text from a document or web page can't claim, complete or close a MIP:
+the claim and the completion date each come from a turn with only the user's own words.
 
 Every tool checks first that the chat belongs to the signed-in profile and the MIP to the chat; the
 model's mip_id is never trusted on its own. Without a mip_id, the chat's latest MIP is used (one MIP per
@@ -44,23 +41,23 @@ from chatbot.constants.constants import (
     MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE, MIP_TOOL_ARG_END_DATE_UNKNOWN,
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
-    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_PENDING_ASKED_AT, MIP_PENDING_END_DATE, MIP_TOOLS_NEED_CLEAN_TURN,
+    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_TOOLS_NEED_CLEAN_TURN,
     MIP_TOOL_NAMES, MIP_TOOL_NEXT_CLAIM_ASK_END_DATE, MIP_TOOL_NEXT_CLAIM_ASK_START_DATE, MIP_TOOL_NEXT_CLAIM_FIRST,
     MIP_TOOL_NEXT_CLAIM_WITHDRAWN, MIP_TOOL_NEXT_CLOSED, MIP_TOOL_NEXT_COMPLETED,
-    MIP_TOOL_NEXT_CONFIRM_COMPLETION, MIP_TOOL_NEXT_NEEDS_FRESH_REPLY, MIP_TOOL_NEXT_NEW_CHAT_BUTTON,
+    MIP_TOOL_NEXT_NEEDS_FRESH_REPLY, MIP_TOOL_NEXT_NEW_CHAT_BUTTON,
     MIP_TOOL_NEXT_NEW_CHAT_MESSAGE, MIP_TOOL_NEXT_NOT_SAVED,
     MIP_TOOL_NEXT_REFUSED, MIP_TOOL_NEXT_START_DATE_REFUSED, MIP_TOOL_NEXT_START_DATE_SAVED,
-    MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION, MIP_TOOL_NEXT_STEPS_SAVED, MIP_TOOL_RESULT_CONFIRM,
+    MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION, MIP_TOOL_NEXT_STEPS_SAVED,
     MIP_TOOL_RESULT_ERROR, MIP_TOOL_RESULT_REFUSED, MIP_TOOL_RESULT_SAVED, MIP_TOOL_SET_START_DATE,
     MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_UPDATE_PROGRESS,
 )
 from chatbot.constants.messages import (
     MIP_MSG_START_DATE_CHANGED, MIP_MSG_START_DATE_DEFAULTED, MIP_MSG_START_DATE_SET,
     MIP_MSG_START_DATE_SET_BEFORE_COMPLETION, MIP_MSG_START_DATE_SET_PAST, MIP_MSG_START_DATE_UNKNOWN,
-    MIP_MSG_CONFIRM_COMPLETION, MIP_MSG_TOOL_FAILED, MIP_MSG_TOOL_NEEDS_USER_REPLY,
+    MIP_MSG_COMPLETED, MIP_MSG_COMPLETED_REPORTED_DAY, MIP_MSG_TOOL_FAILED, MIP_MSG_TOOL_NEEDS_USER_REPLY,
     MIP_MSG_TOOL_NO_MIP, MIP_MSG_TOOL_NOT_ALLOWED,
 )
-from chatbot.models import ChatSession, CompanyChat, Mip, Profile
+from chatbot.models import ChatSession, Mip, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import completion
 from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
@@ -188,33 +185,25 @@ def _claim_completion(mip, arguments, call):
 
 
 def _complete(mip, arguments, call):
-    """Step 2 (save) when the user just answered the question for this same day; otherwise step 1 (ask)."""
+    """Save the completion date in one step: the day the user gave, or the day they said it was complete."""
     status_before = mip.status
-    end_date, unknown = arguments.get(MIP_TOOL_ARG_END_DATE), _flag(arguments.get(MIP_TOOL_ARG_END_DATE_UNKNOWN))
-    day, _ = completion.resolve_end_date(mip, end_date, unknown, call.today)
-    pending = mip.pending_confirmation if isinstance(mip.pending_confirmation, dict) else None
-    if day is None or pending is None or pending.get(MIP_PENDING_END_DATE) != day.isoformat() \
-            or not _answered_question(mip, call.profile_id, pending):
-        result = completion.ask_completion_confirmation(mip.pk, end_date=end_date, end_date_unknown=unknown,
-                                                        today=call.today)
-        if result.mip is None:
-            if result.reason == MIP_COMPLETION_REFUSED_NOT_CLAIMED:
-                return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, message=result.message,
-                                             next=MIP_TOOL_NEXT_CLAIM_FIRST), {})
-            return _refused(mip, result)
-        asked = datetime.date.fromisoformat(result.mip.pending_confirmation[MIP_PENDING_END_DATE])
-        question = MIP_MSG_CONFIRM_COMPLETION.format(title=mip.title, end_date=format_day(asked))
-        return MipToolResult(_result(MIP_TOOL_RESULT_CONFIRM, mip_id=mip.pk, end_date=asked.isoformat(),
-                                     end_date_text=format_day(asked), confirm_question=question,
-                                     next=MIP_TOOL_NEXT_CONFIRM_COMPLETION), {})
-
-    result = completion.complete_mip(mip.pk, end_date=day.isoformat(), today=call.today)
+    unknown = _flag(arguments.get(MIP_TOOL_ARG_END_DATE_UNKNOWN))
+    result = completion.complete_mip(mip.pk, end_date=arguments.get(MIP_TOOL_ARG_END_DATE), end_date_unknown=unknown,
+                                     today=call.today, require_claim=True)
     if result.mip is None:
+        if result.reason == MIP_COMPLETION_REFUSED_NOT_CLAIMED:
+            return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, message=result.message,
+                                         next=MIP_TOOL_NEXT_CLAIM_FIRST), {})
         return _refused(mip, result)
     saved = result.mip
-    logger.info('[mip] MIP %s completed after the user confirmed %s (session %s)', mip.pk, day, call.session_id)
+    end_date_text = format_day(saved.end_date)
+    template = MIP_MSG_COMPLETED_REPORTED_DAY if unknown else MIP_MSG_COMPLETED
+    logger.info('[mip] MIP %s completed on %s%s (session %s)', mip.pk, saved.end_date,
+                ', the day the user said it was complete' if unknown else '', call.session_id)
     text = _result(MIP_TOOL_RESULT_SAVED, mip_id=saved.pk, title=saved.title, end_date=saved.end_date.isoformat(),
-                   end_date_text=format_day(saved.end_date), next=MIP_TOOL_NEXT_COMPLETED)
+                   end_date_text=end_date_text, defaulted_to_reported_day=unknown,
+                   congratulation=template.format(title=saved.title, end_date=end_date_text),
+                   next=MIP_TOOL_NEXT_COMPLETED)
     return MipToolResult(text, _tag_extra(call.session_id, status_before, saved.status))
 
 
@@ -225,28 +214,6 @@ def _close(mip, arguments, call):
         return _refused(mip, result)
     text = _result(MIP_TOOL_RESULT_SAVED, mip_id=result.mip.pk, next=MIP_TOOL_NEXT_CLOSED)
     return MipToolResult(text, _tag_extra(call.session_id, status_before, result.mip.status))
-
-
-def _answered_question(mip, profile_id, pending):
-    """True when the user's current message is their direct answer to the question recorded in `pending`.
-
-    From CompanyChat rows the server wrote, in this MIP's chat: Saathi's reply to this user (the one that asked
-    the question) came after the question was recorded, and exactly one user message came after that time, after
-    that reply. That one message is the one this turn answers (the consumer saves it before the turn runs).
-    None in the same turn (no user message yet), none after more user messages (stale), none in another chat.
-    """
-    try:
-        asked_at = datetime.datetime.fromisoformat(pending[MIP_PENDING_ASKED_AT])
-    except (KeyError, TypeError, ValueError):
-        return False
-    session = mip.chat_session.session
-    reply_at = (CompanyChat.objects.filter(session=session, receiver_id=profile_id, created_at__gt=asked_at)
-                .order_by('created_at').values_list('created_at', flat=True).first())
-    if reply_at is None:
-        return False
-    user_messages = list(CompanyChat.objects.filter(session=session, sender_id=profile_id, created_at__gt=asked_at)
-                         .values_list('created_at', flat=True)[:2])
-    return len(user_messages) == 1 and user_messages[0] > reply_at
 
 
 def _update_progress(mip, arguments, call):
