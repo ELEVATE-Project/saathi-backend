@@ -11,6 +11,10 @@ frontend opens the socket when a chat with a due check-in is opened, and shows t
 until the done frame. Older frontends get the check-in from the chat-history API instead; the check-in
 engine's claim makes sure only one of them sends a given question.
 
+Its events to the socket carry the chat they are for: if the socket has since authenticated to another chat (or as
+another user), the consumer drops them (AsyncBaseConsumer._check_in_is_for_this_chat). The check-in is saved in its
+own chat either way.
+
 No retries, on purpose: the claim is recorded before the message is written, so a retry would claim
 nothing, and the writer already falls back to the rule's template.
 """
@@ -57,7 +61,7 @@ def send_due_mip_messages(session_id, channel_name, language, queued_at=None):
     except Exception:
         logger.exception('[mip] check-in task chat %s failed', session_id)
     finally:
-        send_check_ins_done(channel_name, saved)
+        send_check_ins_done(channel_name, saved, session_id)
         _log_timing(session_id, queue_wait, time.time() - started, saved)
     return saved
 

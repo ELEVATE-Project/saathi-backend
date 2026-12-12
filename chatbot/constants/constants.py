@@ -226,6 +226,19 @@ MIP_TOOL_ARG_KNOWN_DETAILS = 'known_details'            # suggest_new_chat: deta
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
 MIP_TOOL_RESULT_ERROR = 'error'
+MIP_TOOL_RESULT_CONFIRM = 'confirm'   # complete_mip step 1: nothing saved until the user confirms
+# Tools that a turn holding retrieved text (KB chunks, web results) may not run: only the user's own reply can
+# complete, close or mark a MIP complete. claim_mip_completion with withdraw stays allowed.
+MIP_TOOLS_NEED_CLEAN_TURN = frozenset({MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_COMPLETE, MIP_TOOL_CLOSE})
+# Mip.pending_confirmation: the completion day Saathi has asked the user to confirm (complete_mip step 1). It is
+# saved only when the user's next message, after that question, confirms it (step 2).
+MIP_PENDING_END_DATE = 'end_date'              # ISO date the user is asked to confirm
+MIP_PENDING_ASKED_AT = 'asked_at'              # ISO datetime the question was recorded
+MIP_COMPLETION_REFUSED_NOT_CLAIMED = 'NOT_CLAIMED'   # completing needs the user's completion claim first
+MIP_HISTORY_REASON_CONFIRMATION_ASKED = 'user asked to confirm'
+# Start or end tag of the marker around retrieved text (base_response_handler._wrap_retrieved_content), any case.
+# Neutralised in untrusted text so it can't close the marker early or open a fake one.
+RETRIEVED_CONTENT_TAG_PATTERN = r'</?retrieved_content'
 # The tool result's "next" line: what the model does with it (sent to the model, never shown to the user).
 MIP_TOOL_NEXT_START_DATE_SAVED = (
     "Reply with the acknowledgement as it is, in the chat's language. Add no schedule, no list of weeks and "
@@ -239,9 +252,10 @@ MIP_TOOL_NEXT_START_DATE_REFUSED = (
 MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Nothing was saved."
 MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION = (
     "Reply with the acknowledgement as it is, in the chat's language. The user has said this MIP is complete: "
-    'if they already gave the day they completed it, confirm that exact day (it can\'t be changed once saved) with '
-    'quick_reply_chips ["Yes, that\'s right", "No, another date"]. Otherwise ask, in your own words, on which '
-    'day they completed it, saying an approximate day is fine; no example date and no chips (quick_reply_chips []).'
+    'if they already gave the day they completed it, call complete_mip with that day now (its result gives the '
+    'confirmation question to ask). Otherwise, without congratulating them again, ask on which day they completed '
+    'it, with the completion question wording in the prompt and one example day that fits this chat; no chips '
+    '(quick_reply_chips []).'
 )
 MIP_TOOL_NEXT_CLAIM_ASK_START_DATE = (
     "Congratulate the user warmly, in your own words and in the chat's language, on completing the MIP. It has no "
@@ -249,10 +263,10 @@ MIP_TOOL_NEXT_CLAIM_ASK_START_DATE = (
     '(quick_reply_chips []).'
 )
 MIP_TOOL_NEXT_CLAIM_ASK_END_DATE = (
-    "Congratulate the user warmly, in your own words and in the chat's language, on completing the MIP. If they "
-    'already gave the day they completed it, confirm that exact day in the same message (it can\'t be changed once '
-    'saved) with quick_reply_chips ["Yes, that\'s right", "No, another date"]. Otherwise ask on which day they '
-    'completed it, saying an approximate day is fine; no example date and no chips (quick_reply_chips []).'
+    "Reply in the chat's language. If the user already gave the day they completed it, call complete_mip with "
+    'that day now (its result gives the confirmation question to ask in this same message, after a warm '
+    'congratulation). Otherwise congratulate them and ask on which day they completed it, with the completion '
+    'question wording in the prompt and one example day that fits this chat; no chips (quick_reply_chips []).'
 )
 MIP_TOOL_NEXT_CLAIM_WITHDRAWN = (
     "Reply briefly and warmly that you've noted it's still in progress. No chips unless you offer a choice."
@@ -286,6 +300,23 @@ MIP_TOOL_NEXT_NEW_CHAT_MESSAGE = (
 MIP_TOOL_NEXT_REFUSED = (
     "Tell the user the message in the chat's language and, if a date is needed, ask for it again in your own "
     'words; no chips (quick_reply_chips []). Nothing was saved.'
+)
+MIP_TOOL_NEXT_CONFIRM_COMPLETION = (
+    'Nothing is saved yet. Ask the user confirm_question in the chat\'s language, keeping its date exactly, with '
+    'quick_reply_chips ["Yes, that\'s right", "No, another date"]; if this is the message where they said the MIP '
+    'is complete, congratulate them warmly first, in your own words. Ask nothing else. Only when their next message '
+    'says yes, call complete_mip again with end_date set to this end_date. If they give another day, call '
+    'complete_mip with that day. Never say it is saved before complete_mip returns "saved".'
+)
+MIP_TOOL_NEXT_CLAIM_FIRST = (
+    'Nothing was saved. If the user said in this chat that the whole MIP is complete, call claim_mip_completion '
+    'first, then complete_mip again. Otherwise ask them whether the whole MIP is complete, with quick_reply_chips '
+    '["Yes, it\'s complete", "Not yet"].'
+)
+MIP_TOOL_NEXT_NEEDS_FRESH_REPLY = (
+    'Nothing was saved: this turn used search results, and a MIP is marked complete, completed or closed only '
+    "from the user's own reply. Answer what they asked, then ask them in your own words to confirm it in their next "
+    'message (whether they have completed the MIP, or want to stop it), with chips. Never say it was saved.'
 )
 
 # The "Start a new chat" action of a suggest_new_chat reply (extra_content.action, shown as a button by
@@ -342,6 +373,10 @@ CHAT_HISTORY_LATEST_ID_KEY = 'latest_message_id'
 # through the channel layer with its own message type, handled by AsyncBaseConsumer.mip_check_ins_done.
 WS_EVENT_MIP_CHECK_INS_DONE = 'mip_check_ins_done'
 WS_CHANNEL_TYPE_MIP_CHECK_INS_DONE = 'mip.check_ins_done'
+# Keys on a check-in's channel-layer event (next to "type", never sent to the client): the chat and profile it was
+# written for. The socket drops it when it now serves another chat (AsyncBaseConsumer._check_in_is_for_this_chat).
+WS_CHANNEL_SESSION_KEY = 'session_id'
+WS_CHANNEL_PROFILE_KEY = 'profile_id'
 # The check-in task logs a warning when it waited longer than this in the Celery queue, and sends nothing (claims
 # nothing, so the check-in stays due for the next opening) when it waited longer than the max: by then the client
 # has stopped waiting for it, and it would land in the conversation the user started meanwhile.

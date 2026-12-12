@@ -1,6 +1,8 @@
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from chatbot.constants.constants import MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY
+from chatbot.constants.constants import (
+    MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY, WS_CHANNEL_PROFILE_KEY, WS_CHANNEL_SESSION_KEY,
+)
 from chatbot.models import RouteLanguageChoices, Voice, VoiceType
 from chatbot.utils.audio_provider_utils import text_translate_provider
 import logging
@@ -97,21 +99,28 @@ def translate_bot_message(accumulated_message, route, company_bot, extra_content
     return translated_messages, _translate_action(extra_content, voice_provider, route)
 
 
-def send_bot_message(current_channel_name, message, finish_reason, current_step_number, extra_content=None):
-    """Send a bot message, as it is, to the chat's WebSocket channel."""
-    async_to_sync(channel_layer.send)(
-        current_channel_name,
-        {
-            "type": "chat.message",
-            "text": {
-                "msg": message,
-                "source": "bot",
-                "finish_reason": finish_reason,
-                "step": current_step_number,
-                "extra_content": extra_content
-            },
+def send_bot_message(current_channel_name, message, finish_reason, current_step_number, extra_content=None,
+                     session_id=None, profile_id=None):
+    """
+    Send a bot message, as it is, to the chat's WebSocket channel. `session_id` / `profile_id` (MIP check-ins) name
+    the chat and profile the message is for; the socket drops it if it now serves another chat. They are not sent
+    to the client.
+    """
+    event = {
+        "type": "chat.message",
+        "text": {
+            "msg": message,
+            "source": "bot",
+            "finish_reason": finish_reason,
+            "step": current_step_number,
+            "extra_content": extra_content
         },
-    )
+    }
+    if session_id is not None:
+        event[WS_CHANNEL_SESSION_KEY] = session_id
+    if profile_id is not None:
+        event[WS_CHANNEL_PROFILE_KEY] = profile_id
+    async_to_sync(channel_layer.send)(current_channel_name, event)
 
 
 def translate_and_send_message(

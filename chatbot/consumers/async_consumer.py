@@ -57,6 +57,9 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
         self.background_tasks = set()
         # The chat-open MIP check-in task queued at authenticate (BE-05); the next message waits for it.
         self.due_check_in_task = None
+        # Every chat this socket has authenticated to: an untagged check-in event passes only while it is just one
+        # (AsyncBaseConsumer._check_in_is_for_this_chat).
+        self.served_session_ids = set()
 
     async def disconnect(self, code):
         try:
@@ -125,6 +128,10 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                 # The client's profileid is not used: the profile comes from Elevate.
                 self.session_id = None
                 self.profile_id = None
+                # Only a handle to the earlier chat's check-in task, so this chat's first message doesn't wait for
+                # it. The task itself keeps running: it saves its check-in in its own chat, and its events to this
+                # socket are dropped (AsyncBaseConsumer._check_in_is_for_this_chat).
+                self.due_check_in_task = None
                 session_id = text_data_json.get('sessionid')
                 self.route = text_data_json.get('route')
                 self.bot_route = text_data_json.get('bot_route')
@@ -207,6 +214,7 @@ class AsyncSocketConsumer(AsyncBaseConsumer):
                     await self.close()
                     return
                 self.session_id = session_id
+                self.served_session_ids.add(session_id)
 
                 if not session_created:
                     company_chat_status = await self.determine_company_chat_status_async(

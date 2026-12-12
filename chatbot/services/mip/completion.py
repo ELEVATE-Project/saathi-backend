@@ -18,6 +18,9 @@ checks the change, saves once with its history reason and works out the next che
   no check-ins at all.
 - update_steps: marks action steps done or not done (MipDetails.action_steps[i].status); a step's text
   never changes here. Refused once the end date is given.
+- ask_completion_confirmation: step 1 of a completion. Runs complete_mip's checks (and needs the user's claim),
+  then only records the day in Mip.pending_confirmation. The bot tool (tools.py) saves it with complete_mip only
+  after the user's next message confirms it. complete_mip, close_mip and a withdrawn claim clear the pending day.
 """
 import logging
 from typing import NamedTuple
@@ -28,14 +31,15 @@ from django.utils import timezone
 from chatbot.constants.constants import (
     LOGGER_NAME, MIP_COMPLETION_REFUSED_BEFORE_START, MIP_COMPLETION_REFUSED_CLOSED,
     MIP_COMPLETION_REFUSED_COMPLETED, MIP_COMPLETION_REFUSED_FUTURE, MIP_COMPLETION_REFUSED_INVALID,
-    MIP_COMPLETION_REFUSED_NO_CHALLENGES, MIP_COMPLETION_REFUSED_NO_START_DATE, MIP_COMPLETION_REFUSED_UNKNOWN_STEP,
-    MIP_HISTORY_REASON_CLOSED, MIP_HISTORY_REASON_COMPLETED, MIP_HISTORY_REASON_COMPLETION_CLAIMED,
-    MIP_HISTORY_REASON_COMPLETION_WITHDRAWN, MIP_HISTORY_REASON_STEPS_UPDATED, MIP_STEP_STATUS,
-    MIP_STEP_STATUS_COMPLETED, MIP_STEP_STATUS_PENDING,
+    MIP_COMPLETION_REFUSED_NO_CHALLENGES, MIP_COMPLETION_REFUSED_NO_START_DATE, MIP_COMPLETION_REFUSED_NOT_CLAIMED,
+    MIP_COMPLETION_REFUSED_UNKNOWN_STEP, MIP_HISTORY_REASON_CLOSED, MIP_HISTORY_REASON_COMPLETED,
+    MIP_HISTORY_REASON_COMPLETION_CLAIMED, MIP_HISTORY_REASON_COMPLETION_WITHDRAWN,
+    MIP_HISTORY_REASON_CONFIRMATION_ASKED, MIP_HISTORY_REASON_STEPS_UPDATED, MIP_PENDING_ASKED_AT,
+    MIP_PENDING_END_DATE, MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED, MIP_STEP_STATUS_PENDING,
 )
 from chatbot.constants.messages import (
     MIP_MSG_CLOSE_ALREADY_CLOSED, MIP_MSG_CLOSE_NO_CHALLENGES, MIP_MSG_COMPLETION_COMPLETED,
-    MIP_MSG_COMPLETION_NO_START_DATE, MIP_MSG_END_DATE_BEFORE_START, MIP_MSG_END_DATE_FUTURE, MIP_MSG_END_DATE_INVALID,
+    MIP_MSG_COMPLETION_NO_START_DATE, MIP_MSG_COMPLETION_NOT_CLAIMED, MIP_MSG_END_DATE_BEFORE_START, MIP_MSG_END_DATE_FUTURE, MIP_MSG_END_DATE_INVALID,
     MIP_MSG_STEP_UNKNOWN,
 )
 from chatbot.models import Mip
@@ -54,6 +58,7 @@ _REFUSAL_MESSAGES = {
     MIP_COMPLETION_REFUSED_CLOSED: MIP_MSG_CLOSE_ALREADY_CLOSED,
     MIP_COMPLETION_REFUSED_NO_CHALLENGES: MIP_MSG_CLOSE_NO_CHALLENGES,
     MIP_COMPLETION_REFUSED_UNKNOWN_STEP: MIP_MSG_STEP_UNKNOWN,
+    MIP_COMPLETION_REFUSED_NOT_CLAIMED: MIP_MSG_COMPLETION_NOT_CLAIMED,
 }
 
 
@@ -96,9 +101,10 @@ def claim_completion(mip_id, *, withdraw=False, today=None):
         if mip.end_date:
             return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'completion claim'))
         if withdraw:
-            if mip.completion_reported_on is None:
+            if mip.completion_reported_on is None and mip.pending_confirmation is None:
                 return CompletionResult(mip)
             mip.completion_reported_on, history_reason = None, MIP_HISTORY_REASON_COMPLETION_WITHDRAWN
+            mip.pending_confirmation = None   # a question waiting for a "yes" no longer applies
         else:
             if mip.completion_reported_on is not None:
                 return CompletionResult(mip)   # the day the user first said it is kept
@@ -125,6 +131,7 @@ def complete_mip(mip_id, *, end_date=None, end_date_unknown=False, today=None):
         mip.status = MipStatus.COMPLETED
         mip.status_changed_at = now
         mip.end_date = day
+        mip.pending_confirmation = None
         if mip.completion_reported_on is None:
             mip.completion_reported_on = today
         check_in_engine.update_next_check_in(mip, today=today)
@@ -157,6 +164,37 @@ def _check_end_date(mip, end_date, end_date_unknown, today):
     return day, None
 
 
+def resolve_end_date(mip, end_date, end_date_unknown, today=None):
+    """The end date complete_mip would save for these arguments: (day, None), or (None, (reason, message))."""
+    return _check_end_date(mip, end_date, end_date_unknown, today or timezone.localdate())
+
+
+def ask_completion_confirmation(mip_id, *, end_date=None, end_date_unknown=False, today=None):
+    """Step 1 of a completion: check it as complete_mip would (and that the user claimed it), then only record
+    the day as waiting for the user's confirmation. Nothing else about the MIP changes.
+
+    The pending day replaces any earlier one, with a new asked_at, so only the user's reply to this question can
+    confirm it.
+    """
+    today = today or timezone.localdate()
+    with transaction.atomic():
+        mip = _locked_mip(mip_id)
+        if mip.end_date:
+            return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'completion'))
+        if mip.completion_reported_on is None:
+            return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_NOT_CLAIMED, mip, 'completion'))
+        day, refusal = _check_end_date(mip, end_date, end_date_unknown, today)
+        if refusal:
+            return CompletionResult(None, *refusal)
+        mip.pending_confirmation = {MIP_PENDING_END_DATE: day.isoformat(),
+                                    MIP_PENDING_ASKED_AT: timezone.now().isoformat()}
+        mip._change_reason = MIP_HISTORY_REASON_CONFIRMATION_ASKED
+        mip.save()
+
+    logger.info('[mip] MIP %s: completion on %s waiting for the user\'s confirmation', mip_id, day)
+    return CompletionResult(mip)
+
+
 def close_mip(mip_id, *, challenges, today=None):
     """Close the MIP as not completed, with the challenges the user described."""
     now = timezone.now()
@@ -173,6 +211,7 @@ def close_mip(mip_id, *, challenges, today=None):
         mip.status = MipStatus.CLOSED
         mip.status_changed_at = now
         mip.closure_notes = notes
+        mip.pending_confirmation = None   # a completion question waiting for a "yes" no longer applies
         check_in_engine.update_next_check_in(mip, today=today)
         mip._change_reason = MIP_HISTORY_REASON_CLOSED
         mip.save()

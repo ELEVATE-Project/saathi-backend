@@ -7,7 +7,7 @@ from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, EXTRA_CONTENT_KEY, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
     MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_ON_LIMIT_KEY, MIP_OTHER_PARAMS_KEY,
-    MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME,
+    MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME, RETRIEVED_CONTENT_TAG_PATTERN,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
@@ -34,7 +34,7 @@ REFUSAL_FINISH_REASONS = ('content_filter', 'refusal')
 
 
 # Wrapper tags inside untrusted retrieved text (any case); see _wrap_retrieved_content.
-_WRAPPER_TAG = re.compile(r'</?retrieved_content', re.IGNORECASE)
+_WRAPPER_TAG = re.compile(RETRIEVED_CONTENT_TAG_PATTERN, re.IGNORECASE)
 
 
 class BaseResponseHandler(ABC):
@@ -801,6 +801,11 @@ class BaseResponseHandler(ABC):
                 if len(calls) > 1:
                     logger.info(f'[tool_loop] iteration={iteration} {len(calls)} tool calls in one response')
                 kb_ran_before = kb_searched  # calls of this same response all run
+                # Retrieved text the model has seen before making these calls: KB chunks or web results of
+                # earlier calls (retrieved_chunks), or a web search in this same response (its results reach the
+                # model inside the response). Such a turn can't complete, close or claim a MIP (mip/tools.py).
+                untrusted_seen = bool(retrieved_chunks) or bool(web_chunks) \
+                    or bool(turn_usage.get('web_searches')) or bool(turn_usage.get('web_searches_unsure'))
                 for call in calls:
                     if call['name'] == 'search_knowledge_base' and kb_ran_before:
                         logger.info('[tool_loop] repeated search_knowledge_base call — not run again')
@@ -814,6 +819,7 @@ class BaseResponseHandler(ABC):
                         tool_result_text, new_chunks = self._execute_tool(
                             tool_name=call['name'], arguments=call['arguments'], company_bot=company_bot,
                             session_id=session_id, profile_id=profile_id, turn_extra=turn_extra,
+                            untrusted_context=untrusted_seen,
                         )
                         kb_searched = kb_searched or call['name'] == 'search_knowledge_base'
                         if call['name'] == 'search_knowledge_base' and not new_chunks:
@@ -862,17 +868,19 @@ class BaseResponseHandler(ABC):
             turn_usage, request_ids, turn_extra=turn_extra,
         )
 
-    def _execute_tool(self, tool_name, arguments, company_bot, *, session_id=None, profile_id=None, turn_extra=None):
+    def _execute_tool(self, tool_name, arguments, company_bot, *, session_id=None, profile_id=None, turn_extra=None,
+                      untrusted_context=False):
         """Execute a tool call and return (result_text_for_llm, retrieved_chunks).
 
         A MIP tool's extra_content (mip_indicator) is added to `turn_extra`, the turn's own extra_content.
+        `untrusted_context`: the turn already holds retrieved text (see execute_mip_tool).
         """
         if tool_name in MIP_TOOL_NAMES:
             from chatbot.services.mip.tools import execute_mip_tool
             mip_params = (getattr(company_bot, 'other_params', None) or {}).get(MIP_OTHER_PARAMS_KEY)
             on_limit = mip_params.get(MIP_ON_LIMIT_KEY) if isinstance(mip_params, dict) else None
             result = execute_mip_tool(tool_name, arguments, session_id=session_id, profile_id=profile_id,
-                                      on_limit=on_limit)
+                                      on_limit=on_limit, untrusted_context=untrusted_context)
             if result.extra and turn_extra is not None:
                 turn_extra.update(result.extra)
             logger.info(f'[tool_loop] {tool_name} session={session_id}: {result.text[:300]}')
