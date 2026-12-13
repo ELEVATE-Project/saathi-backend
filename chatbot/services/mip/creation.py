@@ -12,9 +12,10 @@ A MIP is created only when the plan is complete (goal, objective, duration,
 action steps and the success indicators field, which may be an empty list because
 the user can remove every indicator; an absent field means an in-progress
 download, which is not saved), the chat belongs to the
-profile (services/session_ownership.py), and the chat is below
-its MIP limit (CompanyBot.other_params.mip.max_per_chat; when the bot sets none,
-settings.MIP_DEFAULT_MAX_PER_CHAT from env MIP_DEFAULT_MAX_PER_CHAT, 1 when unset). The plan
+profile (services/session_ownership.py), the chat has no open MIP (none yet, or its latest
+MIP has its end date), and the chat is below its MIP limit (CompanyBot.other_params.mip.max_per_chat;
+when the bot sets none, settings.MIP_DEFAULT_MAX_PER_CHAT from env MIP_DEFAULT_MAX_PER_CHAT, 1 when
+unset). The plan
 is stored in English, from the LLM's original tool arguments, the same
 internal language as CompanyChat.message; MipDetails.language records the
 chat language, and the rendered files are in that language.
@@ -25,7 +26,8 @@ The first question is set in the same save (BE-03b): the check-in engine picks t
 MIP_CREATED rule, ASK_START_DATE, due today, so the "MIP generated" history row already shows
 it. The caller (common_handler) then claims the first ask through the engine and sends the
 question; the engine moves the next question to ASK_START_DATE tomorrow.
-A later complete download in a chat that is at its MIP limit is an edit of that chat's MIP
+A later complete download in a chat whose latest MIP is still open (or that is at its MIP limit) is
+an edit of that chat's MIP, even when the limit leaves room for another
 (update_mip_from_download; scope 1.5.0: a MIP's details can be changed until it is completed),
 also saved before the files are rendered: its title and details are replaced, a step whose
 action text is unchanged keeps its status, and a new length moves the planned end date and the
@@ -263,8 +265,9 @@ def _mip_files(files=None):
 def create_mip_from_download(*, chat_session, profile_id, company_bot, content, language, files=None, flow=None,
                              now=None):
     """
-    Create the Mip and its MipDetails in one transaction. Returns the Mip, or
-    None when the chat is already at its MIP limit or required data is missing.
+    Create the Mip and its MipDetails in one transaction. Returns the Mip, or None when the chat's
+    latest MIP is still open (no end date: the download is an edit of it), the chat is already at its
+    MIP limit, or required data is missing.
 
     Called before the plan's files are rendered, so `files` is usually None: MipDetails.files then
     starts as {"pdf": None, "docx": None} and save_mip_files adds the rendered links.
@@ -298,6 +301,15 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
         if not user_id:
             logger.warning('[mip] chat %s and its profile %s have no user_id; MIP not saved',
                            chat_session.session, profile_id)
+            return None
+        # A chat whose latest MIP is still open (no end date) is editing that MIP, even with room for
+        # another: the caller saves this download on it (update_mip_from_download, same MIP). Checked on
+        # the locked row, so two downloads at once can't both create one.
+        latest = (Mip.objects.filter(chat_session_id=chat_session.pk)
+                  .order_by('-created_at', '-pk').values_list('pk', 'end_date').first())
+        if latest and latest[1] is None:
+            logger.info('[mip] chat %s has open MIP %s; this download edits it, no new MIP',
+                        chat_session.session, latest[0])
             return None
         existing = Mip.objects.filter(chat_session_id=chat_session.pk).count()
         if existing >= max_per_chat:

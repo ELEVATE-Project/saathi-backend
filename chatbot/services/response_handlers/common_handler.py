@@ -991,8 +991,9 @@ class CommonResponseHandler(BaseResponseHandler):
         own, or a full chat whose MIP can't be edited), else a MipFollowup(mip, question=(message,
         chips) or None, extra={...}, check_in=rule code, created, edited).
 
-        In a chat already at its MIP limit, the download is a later download of the chat's MIP
-        (creation.update_mip_from_download): created=False, edited=True when the plan or title
+        In a chat whose latest MIP is still open (no end date), or that is at its MIP limit, the
+        download is a later download of the chat's MIP (creation.update_mip_from_download), even when
+        the limit leaves room for another: created=False, edited=True when the plan or title
         changed, and no question, so the start-date question is not asked again.
 
         The ask is claimed (recorded) right after creation, before the download message and the
