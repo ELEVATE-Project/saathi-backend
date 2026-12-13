@@ -30,6 +30,8 @@ oldest MIP first:
 
 MIPs made before check-ins existed (drop1) have no next question stored, so due_mips first works
 it out for them (_schedule_unscheduled_mips): their start-date question then comes like any other.
+That happens once: a MIP that ever had a next question (its History shows one) is left alone, so a
+schedule an admin cleared stays cleared.
 
 Report check-ins (rules triggered by MIP_COMPLETED or STORY_LEFT) stay due and are not sent while
 settings.MIP_SEND_STORY_CHECK_INS is off: their replies (Share now / Later / Continue) belong to the
@@ -42,6 +44,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from chatbot.constants.constants import (
@@ -85,13 +88,17 @@ def _schedule_unscheduled_mips(session_id, today):
     The check-in engine decides, as for every other MIP: a MIP still waiting for its start date gets
     the start-date question today. Saved only when the engine finds a question, so a MIP with nothing
     to ask stays as it is. The row lock makes the history API and the socket task schedule a MIP once.
+    A MIP that ever had a next question is skipped: its History has a row with one, so an empty
+    next question there was cleared on purpose (e.g. by an admin) or left by the engine, not never set.
     Never raises.
     """
     try:
+        ever_scheduled = Exists(Mip.history.model.objects.filter(id=OuterRef('pk'), next_check_in_rule__isnull=False))
         with transaction.atomic():
             mips = (Mip.objects.select_for_update(of=('self',))
                     .filter(chat_session__session=session_id, next_check_in_rule__isnull=True,
                             status__in=_UNSCHEDULED_STATUSES, is_tracking_declined=False)
+                    .exclude(ever_scheduled)
                     .select_related('chat_session'))
             for mip in mips:
                 if not update_next_check_in(mip, today=today) or mip.next_check_in_rule_id is None:
