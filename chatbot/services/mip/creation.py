@@ -365,8 +365,9 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
 
     The goal never changes once the MIP is created: the saved goal stays (the download path also renders
     the files with it, see saved_mip_goal). The title and every other MipDetails field from the plan are
-    replaced; the language stays. A step whose action text is unchanged keeps its status (done or
-    pending); a new or reworded step is pending. When the plan or title changed, the saved file links are
+    replaced; the language stays. A step whose action text is unchanged keeps its own status (done or
+    pending), also when the same text is in more than one step (see _keep_step_status); a new or reworded
+    step is pending. When the plan or title changed, the saved file links are
     cleared, because they show the old plan (history reason "user edited plan"). The unchanged plan
     downloaded again changes nothing here: its links stay until save_mip_files replaces one. When the
     plan's length changes and the MIP has a start date, the planned end date and the next check-in are
@@ -472,13 +473,28 @@ def saved_mip_goal(chat_session):
 
 
 def _keep_step_status(old_steps, new_steps):
-    """The new steps, each with the status of the old step that has the same action text (else pending)."""
-    status_by_action = {_step_key(step): step.get(MIP_STEP_STATUS)
-                        for step in (old_steps or []) if isinstance(step, dict)}
-    for step in new_steps:
-        status = status_by_action.get(_step_key(step))
-        if status:
-            step[MIP_STEP_STATUS] = status
+    """
+    The new steps, each with the status of one old step with the same action text (else pending). Each old
+    step is used once, in list order: first one in the same week, then one in another week (a step moved
+    to another week). So steps that share their text keep their own status.
+    """
+    unused = {}   # action text -> old steps with that text not matched yet
+    for step in old_steps or []:
+        if isinstance(step, dict):
+            unused.setdefault(_step_key(step), []).append(step)
+    matched = [None] * len(new_steps)
+    for same_week in (True, False):
+        for i, step in enumerate(new_steps):
+            if matched[i] is not None:
+                continue
+            candidates = unused.get(_step_key(step), [])
+            old = next((s for s in candidates if not same_week or _week_key(s) == _week_key(step)), None)
+            if old is not None:
+                matched[i] = old
+                candidates.remove(old)
+    for step, old in zip(new_steps, matched):
+        if old is not None and old.get(MIP_STEP_STATUS):
+            step[MIP_STEP_STATUS] = old[MIP_STEP_STATUS]
     return new_steps
 
 
@@ -498,6 +514,10 @@ def _plan_key(title, plan):
 
 def _step_key(step):
     return ' '.join(str(step.get(MIP_STEP_ACTION) or '').split()).casefold()
+
+
+def _week_key(step):
+    return ' '.join(str(step.get(MIP_STEP_WEEK) or '').split()).casefold()
 
 
 class _BlankDefault(dict):
