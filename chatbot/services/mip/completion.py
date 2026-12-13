@@ -82,8 +82,10 @@ class StepsResult(NamedTuple):
 
 
 def _locked_mip(mip_id):
+    # mip.details is not joined here: it loads after the lock, in its own query. A joined row is read as it
+    # was when this query started, so a change committed while it waited for the lock would be missed.
     return (Mip.objects.select_for_update(of=('self',))
-            .select_related('chat_session', 'details', 'next_check_in_rule')
+            .select_related('chat_session', 'next_check_in_rule')
             .get(pk=mip_id))
 
 

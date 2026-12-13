@@ -104,8 +104,9 @@ def save_start_date(mip_id, *, start_date=None, start_date_unknown=False, no_usa
     now = timezone.now()
     today = today or timezone.localdate()
     with transaction.atomic():
+        # details loads after the lock, so a plan length saved while this waited is seen.
         mip = (Mip.objects.select_for_update(of=('self',))
-               .select_related('chat_session', 'details', 'next_check_in_rule')
+               .select_related('chat_session', 'next_check_in_rule')
                .get(pk=mip_id))
         created_on = timezone.localtime(mip.created_at).date()
         previous = mip.start_date
