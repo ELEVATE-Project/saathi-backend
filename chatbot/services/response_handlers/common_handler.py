@@ -1040,7 +1040,7 @@ class CommonResponseHandler(BaseResponseHandler):
             )
 
         rule = mip.next_check_in_rule
-        question = first_question(rule, mip.title)
+        question = first_question(rule, mip)
         today = timezone.localtime(now).date()
         try:
             # The saved date, not the instance's: it can have changed since creation (e.g. in admin).

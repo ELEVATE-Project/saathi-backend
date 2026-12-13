@@ -63,6 +63,7 @@ from chatbot.constants.constants import (
 from chatbot.models import ChatSession, Mip, MipDetails, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import check_in_engine
+from chatbot.services.mip.start_date import format_day
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -530,19 +531,38 @@ def _week_key(step):
     return ' '.join(str(step.get(MIP_STEP_WEEK) or '').split()).casefold()
 
 
+_RULE_DATE_PLACEHOLDERS = (MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_END_DATE)
+
+
+class _DateNotSaved(Exception):
+    """A rule template names a date the MIP has not saved yet."""
+
+
 class _BlankDefault(dict):
     def __missing__(self, key):
+        if key in _RULE_DATE_PLACEHOLDERS:
+            raise _DateNotSaved(key)
         return ''
 
 
-def render_rule_message(template, title):
-    """Fill a check-in rule's English template; unknown placeholders become '' and a broken template is sent as is."""
+def render_rule_message(template, mip):
+    """
+    Fill a check-in rule's English template for `mip`: {title}, and {start_date} / {end_date} as the MIP's saved
+    start and completion dates written out ('9 December 2026'). When the template names a date the MIP has not
+    saved yet, it can't be used: '' is returned (the writer still writes the check-in), never 'You started on .'.
+    Unknown placeholders become '' and a broken template is sent as is.
+    """
+    values = _BlankDefault({MIP_RULE_PLACEHOLDER_TITLE: mip.title or ''})
+    for name, day in ((MIP_RULE_PLACEHOLDER_START_DATE, mip.start_date),
+                      (MIP_RULE_PLACEHOLDER_END_DATE, mip.end_date)):
+        if day is not None:
+            values[name] = format_day(day)
     try:
-        return (template or '').format_map(_BlankDefault({
-            MIP_RULE_PLACEHOLDER_TITLE: title or '',
-            MIP_RULE_PLACEHOLDER_START_DATE: '',
-            MIP_RULE_PLACEHOLDER_END_DATE: '',
-        }))
+        return (template or '').format_map(values)
+    except _DateNotSaved as missing:
+        logger.warning('[mip] check-in template names {%s} but MIP %s has no such date saved; template not used',
+                       missing, mip.pk)
+        return ''
     except (ValueError, IndexError, AttributeError, KeyError):
         return template or ''
 
@@ -552,15 +572,16 @@ def rule_chips(rule):
     return [c for c in (rule.quick_reply_chips or []) if isinstance(c, str) and c.strip()]
 
 
-def first_question(rule, title):
+def first_question(rule, mip):
     """
     (message, chips) of the MIP's first question (its next-question rule, ASK_START_DATE), or None
-    without a rule or with an empty message. This is the first ask, sent right after the download,
-    so it is the rule's fixed template; later asks are written by check_in_messages.compose_check_in.
+    without a rule or with an empty message (also when it names a date the MIP has not saved). This is
+    the first ask, sent right after the download, so it is the rule's fixed template; later asks are
+    written by check_in_messages.compose_check_in.
     """
     if rule is None:
         return None
-    message = render_rule_message(rule.message_template, title).strip()
+    message = render_rule_message(rule.message_template, mip).strip()
     if not message:
         return None
     return message, rule_chips(rule)

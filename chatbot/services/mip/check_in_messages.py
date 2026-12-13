@@ -98,7 +98,7 @@ def compose_check_in(mip, rule, *, today=None, previous=None):
     chat when None. Passing it lets a probe try several asks in a row without saving them.
     """
     chips = rule_chips(rule)
-    template = render_rule_message(rule.message_template, mip.title).strip()
+    template = render_rule_message(rule.message_template, mip).strip()
     try:
         text, reason = _write(mip, rule, today or timezone.localdate(), template, chips, previous)
     except Exception:
