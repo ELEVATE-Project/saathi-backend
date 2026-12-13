@@ -15,6 +15,12 @@ A client that opens the chat while another socket's task is still writing its ch
 or the page before a reload) is told it is due too; its task finds nothing to claim, waits for that
 message (wait_for_check_ins_being_written) and counts it in its done frame, so the client loads it.
 
+A MIP's next question is picked on the day it is scheduled. When the user stays away, it can be
+overdue (next_check_in_on before today) while a more important question came due since, e.g. a weekly
+progress question still waiting on the plan's end day. So due_mips first works an overdue MIP's
+question out again for today (_recalculate_overdue_mips): the engine then picks the one missed
+question that matters most (the end check-in there), not the one that has waited longest.
+
 For each of the chat's MIPs whose next question is due (next_check_in_on is today or earlier),
 oldest MIP first:
 1. Skip it when a check-in for it was already saved today: at most one ask per MIP per day, also
@@ -49,7 +55,7 @@ from django.utils import timezone
 
 from chatbot.constants.constants import (
     DEFAULT_LANGUAGE_CODE, LOGGER_NAME, MIP_CHECK_IN_WRITING_POLL_SECONDS, MIP_CHECK_IN_WRITING_SECONDS,
-    MIP_DUE_CHECK_QUIET_SECONDS, MIP_HISTORY_REASON_CHECK_INS_SCHEDULED,
+    MIP_DUE_CHECK_QUIET_SECONDS, MIP_HISTORY_REASON_CHECK_INS_RECALCULATED, MIP_HISTORY_REASON_CHECK_INS_SCHEDULED,
 )
 from chatbot.models import CompanyChat, Mip
 from chatbot.models.enums import MipCheckInTrigger, MipStatus
@@ -71,6 +77,7 @@ _SCHEDULE_FIELDS = ['check_in_count', 'next_check_in_rule', 'next_check_in_on', 
 def due_mips(session_id, today):
     """The chat's MIPs whose next question is due on or before `today`, oldest first."""
     _schedule_unscheduled_mips(session_id, today)
+    _recalculate_overdue_mips(session_id, today)
     mips = (Mip.objects
             .filter(chat_session__session=session_id, next_check_in_rule__isnull=False,
                     next_check_in_on__lte=today)
@@ -109,6 +116,36 @@ def _schedule_unscheduled_mips(session_id, today):
                             mip.pk, mip.next_check_in_rule.code, mip.next_check_in_on)
     except Exception:
         logger.exception('[mip] scheduling MIPs with no next question in chat %s failed', session_id)
+
+
+def _recalculate_overdue_mips(session_id, today):
+    """
+    Work out again, for today, the next question of this chat's MIPs whose question is overdue
+    (next_check_in_on before today). The stored question was picked on an earlier day; the engine
+    picks the one missed question owed today (a higher-priority one may have come due since).
+    Saved only when the question changes or is no longer due today, so a MIP that only waited keeps
+    its row and its history. The row lock makes the history API and the socket task do this once.
+    Never raises.
+    """
+    try:
+        with transaction.atomic():
+            mips = (Mip.objects.select_for_update(of=('self',))
+                    .filter(chat_session__session=session_id, next_check_in_rule__isnull=False,
+                            next_check_in_on__lt=today)
+                    .select_related('chat_session', 'next_check_in_rule'))
+            for mip in mips:
+                old_code, old_on = mip.next_check_in_rule.code, mip.next_check_in_on
+                old_rule_id = mip.next_check_in_rule_id
+                update_next_check_in(mip, today=today)
+                if mip.next_check_in_rule_id == old_rule_id and mip.next_check_in_on <= today:
+                    continue   # same question, still due: nothing to save
+                mip._change_reason = MIP_HISTORY_REASON_CHECK_INS_RECALCULATED
+                mip.save(update_fields=_SCHEDULE_FIELDS)
+                logger.info('[mip] MIP %s: overdue %s (due %s) recalculated for today; next %s on %s', mip.pk,
+                            old_code, old_on, mip.next_check_in_rule.code if mip.next_check_in_rule else None,
+                            mip.next_check_in_on)
+    except Exception:
+        logger.exception('[mip] recalculating overdue check-ins in chat %s failed', session_id)
 
 
 def chat_was_quiet(session_id, *, now=None):

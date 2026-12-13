@@ -90,6 +90,9 @@ an existing row inactive (never deletes it) and never creates one.
      completed it?"
    - WEEKLY_CHECK_IN: "How is your {title} MIP going? Are you still working
      on it?"
+7. END_CHECK_IN priority 19 (was 20): when the end check-in and the
+   completion follow-up (WEEKLY_CHECK_IN) are both missed, the end check-in
+   is asked first. No other rule is affected.
 """
 
 FLOW_ROUTE = 'saathi'
@@ -139,7 +142,7 @@ RULES = [
     ),
     _rule(
         'END_CHECK_IN', 'End date check-in', 'START_DATE_SET', 'PERCENT_OF_TIMELINE',
-        percent_of_timeline=100, max_asks=1, priority=20,
+        percent_of_timeline=100, max_asks=1, priority=19,
         message_template='Your {title} MIP has reached its planned end. Have you completed it?',
         quick_reply_chips=["Yes, I've completed it", 'Not yet'],
     ),
