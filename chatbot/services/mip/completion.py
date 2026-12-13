@@ -17,7 +17,7 @@ checks the change, saves once with its history reason and works out the next che
   reminder, sent only when MIP_SEND_STORY_CHECK_INS is on). A closed MIP can still be completed; its
   closure notes are kept.
 - close_mip: the user can't complete it. CLOSED + the challenges they described (closure_notes);
-  no check-ins at all.
+  no check-ins at all. An earlier completion claim is cleared, so completing it later needs a new claim.
 - update_steps: marks action steps done or not done (MipDetails.action_steps[i].status); a step's text
   never changes here. Refused once the end date is given.
 Mip.pending_confirmation is no longer written (completion used to wait for a "yes"): complete_mip, close_mip
@@ -195,6 +195,9 @@ def close_mip(mip_id, *, challenges, today=None):
         mip.status = MipStatus.CLOSED
         mip.status_changed_at = now
         mip.closure_notes = notes
+        # Not complete after all: an earlier "it's complete" no longer counts, so a later completion is
+        # claimed again and "don't remember" never reuses the old day (the old day stays in the history).
+        mip.completion_reported_on = None
         mip.pending_confirmation = None   # clears a day an older row may still hold
         check_in_engine.update_next_check_in(mip, today=today)
         mip._change_reason = MIP_HISTORY_REASON_CLOSED

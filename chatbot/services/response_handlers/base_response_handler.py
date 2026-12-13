@@ -804,8 +804,11 @@ class BaseResponseHandler(ABC):
                 # Retrieved text the model has seen before making these calls: KB chunks or web results of
                 # earlier calls (retrieved_chunks), or a web search in this same response (its results reach the
                 # model inside the response). Such a turn can't complete, close or claim a MIP (mip/tools.py).
+                # A call with no search count, results or citations did not search (web_calls_no_evidence),
+                # wherever it comes in the turn: only unsure calls that showed some sign of a search count here.
+                unsure_searches = turn_usage.get('web_searches_unsure', 0) - turn_usage.get('web_calls_no_evidence', 0)
                 untrusted_seen = bool(retrieved_chunks) or bool(web_chunks) \
-                    or bool(turn_usage.get('web_searches')) or bool(turn_usage.get('web_searches_unsure'))
+                    or bool(turn_usage.get('web_searches')) or unsure_searches > 0
                 for call in calls:
                     if call['name'] == 'search_knowledge_base' and kb_ran_before:
                         logger.info('[tool_loop] repeated search_knowledge_base call — not run again')
@@ -1496,6 +1499,8 @@ class BaseResponseHandler(ABC):
         only when the first call searched, found nothing, and the count was lost.
         `web_calls_counted` counts every call that offered web search (with or without a count), so
         only the turn's first call can get the exemption; `_with_turn_usage` strips it.
+        A later no-evidence call still ends the turn's searches, but it does not mark the turn as holding
+        retrieved text (the MIP completion guard in the tool loop).
         """
         if turn_usage is None or not searches_allowed:
             return
