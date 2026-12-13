@@ -4,9 +4,11 @@ import django_filters
 from django.db.models import OuterRef, Q, Subquery
 from rest_framework import generics
 from rest_framework.filters import OrderingFilter
+from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.utils.urls import remove_query_param, replace_query_param
 from chatbot.chat_auth import IsVerifiedCaller, VerifiedTokenAuthentication
 from chatbot.constants.constants import (
     CHAT_HISTORY_CHECK_IN_DUE_KEY, CHAT_HISTORY_CHECK_INS_PARAM, CHAT_HISTORY_CHECK_INS_SOCKET,
@@ -67,10 +69,43 @@ class OwnedChatMixin(OwnerOnlyMixin):
         )
 
 
+class ChatHistoryPagination(LimitOffsetPagination):
+    """
+    The chat-history pages, with two changes for older frontends (requests without ?mip_check_ins=socket).
+    Those frontends read only the page they get. CompanyChatListCreateView.list sets the two flags:
+    - newest_history_page: a plain ?session= load (no limit, no offset) gets the chat's newest rows, still
+      oldest first, instead of its oldest ones. A check-in that load sends is the newest row, so it is shown.
+    - legacy_history_load: a page that starts inside the first `limit` rows links `previous` to exactly the
+      rows before it (limit=<offset>), so paging back never repeats a row. DRF's own link asks for the first
+      `limit` rows.
+    The current frontend's requests keep DRF's behaviour.
+    """
+
+    def paginate_queryset(self, queryset, request, view=None):
+        self.newest_page = getattr(view, 'newest_history_page', False)
+        self.exact_previous = getattr(view, 'legacy_history_load', False)
+        return super().paginate_queryset(queryset, request, view)
+
+    def get_offset(self, request):
+        if self.newest_page:
+            return max(self.count - self.limit, 0)   # DRF counts the rows before it reads the offset
+        return super().get_offset(request)
+
+    def get_previous_link(self):
+        if self.exact_previous and 0 < self.offset < self.limit:
+            url = replace_query_param(self.request.build_absolute_uri(), self.limit_query_param, self.offset)
+            return remove_query_param(url, self.offset_query_param)
+        return super().get_previous_link()
+
+
 class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     serializer_class = CompanyChatSerializer
+    pagination_class = ChatHistoryPagination
     filter_backends = [django_filters.rest_framework.DjangoFilterBackend]
     filterset_fields = ['message', 'sender', 'receiver', 'session', 'status']
+    # Set by list() for older frontends; read by ChatHistoryPagination.
+    legacy_history_load = False
+    newest_history_page = False
 
     def get_queryset(self):
         return super().get_queryset().order_by('created_at')
@@ -81,8 +116,20 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
             if isinstance(response.data, dict):
                 response.data.update(self._check_in_hint(request))
             return response
-        self._send_due_mip_check_ins(request)
+        # Older frontends read only the page they get. A plain ?session= load gets the chat's newest page, and
+        # only that load sends due check-ins, so a check-in it saves is always on the page it returns.
+        self.legacy_history_load = True
+        self.newest_history_page = self._plain_session_load(request)
+        if self.newest_history_page:
+            self._send_due_mip_check_ins(request)
         return super().list(request, *args, **kwargs)
+
+    def _plain_session_load(self, request):
+        """True for ?session= with neither limit nor offset: how older frontends load a chat."""
+        params = request.query_params
+        return (bool(params.get(CHAT_HISTORY_SESSION_PARAM))
+                and self.paginator.limit_query_param not in params
+                and self.paginator.offset_query_param not in params)
 
     def _first_page_session(self, request):
         """The ?session= of a first-page history request, else None."""
@@ -117,10 +164,10 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     def _send_due_mip_check_ins(self, request):
         """
         BE-05 for clients that don't send ?mip_check_ins=socket: when the frontend loads a chat's history
-        (?session=, first page), send that chat's due MIP check-ins first (services/mip/due_check_ins.py),
-        so they come back as its latest messages. Only for the caller's own chat, and only when the chat
-        has been quiet: the frontend also calls this right after each bot reply. Never stops the history
-        from loading.
+        (a plain ?session= load, see list), send that chat's due MIP check-ins first
+        (services/mip/due_check_ins.py), so they come back as the last rows of the newest page
+        (ChatHistoryPagination). Only for the caller's own chat, and only when the chat has been quiet: the
+        frontend also calls this right after each bot reply. Never stops the history from loading.
         """
         session_id = self._first_page_session(request)
         if not session_id:
