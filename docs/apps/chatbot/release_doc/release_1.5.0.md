@@ -96,7 +96,10 @@
 - **New MIP check-in writer bot**: `/saathi-mip-check-in` writes the text of each
   MIP check-in message. The Saathi bot names it by route in
   `other_params.mip.check_in_bot_route`; without it, check-ins are sent with the
-  rule's template wording.
+  rule's template wording. The completion-date question (`ASK_END_DATE`) is asked only
+  while no completion date is saved. If its template can't be used (for example it names
+  `{end_date}`), a date-free question is sent instead. It counts as asked only once its
+  message is saved; otherwise it is asked again at the next chat opening.
 - **MIP tag in the chat sidebar**: GET `/api/chatsession/` (list and detail) returns
   `mip_tag` for each chat: `GENERATED`, `IN_PROGRESS` (started or paused), `COMPLETED`,
   `STORY_GENERATED`, or `null` (no MIP, or a closed one). It is worked out from the chat's

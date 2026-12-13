@@ -73,6 +73,9 @@ MIP_MSG_COMPLETION_NOT_CLAIMED = "This MIP isn't marked as complete yet."
 MIP_MSG_COMPLETED = "Congratulations on completing your {title} MIP on {end_date}! That's a great achievement."
 MIP_MSG_COMPLETED_REPORTED_DAY = ("Congratulations on completing your {title} MIP! I've saved {end_date}, the day you "
                                   'told me it was complete, as its completion date.')
+# ── MIP check-ins: the completion-date question used when the rule's template can't be used, e.g. it names
+# {end_date}, which is never saved while this is asked (chatbot/services/mip/check_in_messages.py) ──
+MIP_MSG_CHECK_IN_END_DATE_QUESTION = 'When did you complete your {title} MIP? An approximate date is fine.'
 # ── MIP bot tools: results the bot gets when a tool can't run (chatbot/services/mip/tools.py) ──
 MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
 MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'

@@ -550,6 +550,7 @@ def render_rule_message(template, mip):
     Fill a check-in rule's English template for `mip`: {title}, and {start_date} / {end_date} as the MIP's saved
     start and completion dates written out ('9 December 2026'). When the template names a date the MIP has not
     saved yet, it can't be used: '' is returned (the writer still writes the check-in), never 'You started on .'.
+    The completion-date question then uses a date-free question instead (check_in_messages.compose_check_in).
     Unknown placeholders become '' and a broken template is sent as is.
     """
     values = _BlankDefault({MIP_RULE_PLACEHOLDER_TITLE: mip.title or ''})

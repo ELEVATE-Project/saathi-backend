@@ -131,6 +131,10 @@ MIP_HISTORY_REASON_CREATED = 'MIP generated'            # simple_history change 
 MIP_HISTORY_REASON_ADMIN_EDITED = 'Edited in admin'      # change reason of a superuser's admin edit
 MIP_HISTORY_REASON_ADMIN_ADDED = 'Added in admin'        # change reason of a check-in rule added in admin
 MIP_HISTORY_REASON_CHECK_IN_ASKED = 'Check-in asked'                # check_in_engine.record_check_in_ask
+# A completion-date check-in (trigger COMPLETION_CLAIMED) is counted only once its message is saved: its claim is
+# recorded with CLAIMED, relabelled ASKED when the message is saved, or followed by RELEASED when it isn't.
+MIP_HISTORY_REASON_CHECK_IN_CLAIMED = 'Check-in claimed, not delivered yet'
+MIP_HISTORY_REASON_CHECK_IN_RELEASED = 'Check-in not delivered, claim released'
 MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off, or the MIP no longer takes it, or it was overdue and worked out again for today
 MIP_HISTORY_REASON_CHECK_INS_SCHEDULED = 'Check-ins scheduled (MIP made before check-ins)'  # due_check_ins: a pre-upgrade MIP had no next question
 MIP_HISTORY_REASON_START_DATE_SET = 'user set start date'           # start_date.save_start_date, first date

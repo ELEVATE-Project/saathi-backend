@@ -37,6 +37,10 @@ oldest MIP first:
    bot, else the rule's template; the chips always come from the rule).
 4. Translate, save and send it (delivery.save_and_send_bot_message) with extra_content
    {quick_reply_chips, mip_ids, check_in}, as check_in_messages.check_in_extra_content builds it.
+5. The completion-date question (check_in_engine.COUNTED_ON_DELIVERY) counts only when its message
+   was saved: check_in_engine.confirm_check_in_delivered marks it asked; when nothing was saved,
+   check_in_engine.release_check_in_claim gives the claim back, so it is asked at the next opening.
+   Every other question stays claimed whether or not its message was saved.
 
 MIPs made before check-ins existed (drop1) have no next question stored, so due_mips first works
 it out for them (_schedule_unscheduled_mips): their start-date question then comes like any other.
@@ -64,7 +68,8 @@ from chatbot.constants.constants import (
 from chatbot.models import CompanyChat, Mip
 from chatbot.models.enums import MipCheckInTrigger, MipStatus
 from chatbot.services.mip.check_in_engine import (
-    check_in_rows, claim_check_in, load_state, next_check_in, rules_for_mip, stored_question_due, update_next_check_in,
+    check_in_rows, claim_check_in, confirm_check_in_delivered, counted_on_delivery, load_state, next_check_in,
+    release_check_in_claim, rules_for_mip, stored_question_due, update_next_check_in,
 )
 from chatbot.services.mip.check_in_messages import check_in_extra_content, compose_check_in
 from chatbot.services.mip.delivery import save_and_send_bot_message
@@ -265,6 +270,7 @@ def _saved_today(mip, today):
 def _send_check_in(mip, *, today, now, language, channel_name):
     """Claim, write, save and send the question owed today. True when it was saved. Never raises."""
     rule = mip.next_check_in_rule
+    claim, saved = None, False
     try:
         if _saved_today(mip, today):
             logger.info('[mip] MIP %s already has a check-in saved today; %s not sent', mip.pk, rule.code)
@@ -277,22 +283,28 @@ def _send_check_in(mip, *, today, now, language, channel_name):
         if not written.text:
             logger.error('[mip] check-in %s for MIP %s has no text (empty rule template); not sent',
                          rule.code, mip.pk)
-            return False
-        chat_session = mip.chat_session
-        return save_and_send_bot_message(
-            message=written.text,
-            extra_content=check_in_extra_content(mip, rule.code, written.chips),
-            session_id=chat_session.session,
-            profile_id=mip.profile_id,
-            language=language or chat_session.language or _plan_language(mip),
-            company_bot=chat_session.company_bot,
-            channel_name=channel_name,
-            step=chat_session.current_step,
-            what=f'{rule.code} check-in for MIP {mip.pk}',
-        )
+        else:
+            chat_session = mip.chat_session
+            saved = save_and_send_bot_message(
+                message=written.text,
+                extra_content=check_in_extra_content(mip, rule.code, written.chips),
+                session_id=chat_session.session,
+                profile_id=mip.profile_id,
+                language=language or chat_session.language or _plan_language(mip),
+                company_bot=chat_session.company_bot,
+                channel_name=channel_name,
+                step=chat_session.current_step,
+                what=f'{rule.code} check-in for MIP {mip.pk}',
+            )
     except Exception:
         logger.exception('[mip] sending check-in %s for MIP %s failed', rule.code, mip.pk)
-        return False
+    if claim is not None and counted_on_delivery(claim.rule):
+        # The completion-date question counts as asked only when its message was saved.
+        if saved:
+            confirm_check_in_delivered(claim)
+        else:
+            release_check_in_claim(claim)
+    return saved
 
 
 def _plan_language(mip):

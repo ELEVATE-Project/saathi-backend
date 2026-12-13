@@ -42,6 +42,12 @@ Asks per rule are counted from the check-in messages saved in the MIP's chat
 last_check_in_at are kept by record_check_in_ask. An ask whose message failed to save is
 missing from the per-rule count. Editing a rule in admin applies from each MIP's next ask
 or event: dates already stored on MIPs are not moved.
+
+The completion-date question (COMPLETION_CLAIMED, COUNTED_ON_DELIVERY) counts as asked only once
+its message is saved. Its claim is recorded as "claimed, not delivered yet". The sender then calls
+confirm_check_in_delivered, which relabels that History row "Check-in asked", or, when nothing was
+saved, release_check_in_claim, which gives the claim back so the question is due again. Every other
+question counts as asked when it is claimed.
 """
 import logging
 import math
@@ -55,6 +61,7 @@ from django.utils import timezone
 
 from chatbot.constants.constants import (
     EXTRA_CONTENT_KEY, LOGGER_NAME, MIP_CHECK_IN_KEY, MIP_HISTORY_REASON_CHECK_IN_ASKED,
+    MIP_HISTORY_REASON_CHECK_IN_CLAIMED, MIP_HISTORY_REASON_CHECK_IN_RELEASED,
     MIP_HISTORY_REASON_CHECK_INS_RECALCULATED, MIP_IDS_KEY,
 )
 from chatbot.models import CompanyChat, Flow, Mip, MipCheckInRule
@@ -64,6 +71,8 @@ logger = logging.getLogger(LOGGER_NAME)
 
 # Triggers whose question is also asked on the trigger day itself (k = 0 of an EVERY_N_DAYS rule).
 ASKED_ON_TRIGGER_DAY = (MipCheckInTrigger.MIP_CREATED, MipCheckInTrigger.MIP_COMPLETED)
+# Triggers whose question counts as asked only once its message is saved (see the module docstring).
+COUNTED_ON_DELIVERY = (MipCheckInTrigger.COMPLETION_CLAIMED,)
 
 # Fields record_check_in_ask writes.
 _ASK_FIELDS = ['check_in_count', 'last_check_in_at', 'next_check_in_rule', 'next_check_in_on', 'updated_at']
@@ -379,6 +388,13 @@ class CheckInClaim(NamedTuple):
     """A recorded ask: the MIP after it, and the rule asked (the question owed today)."""
     mip: Mip
     rule: MipCheckInRule
+    previous_ask_at: datetime | None = None   # the MIP's last_check_in_at before this claim
+    history_id: int | None = None   # the claim's History row; set only for a COUNTED_ON_DELIVERY rule
+
+
+def counted_on_delivery(rule):
+    """True when an ask of `rule` counts only once its message is saved (the completion-date question)."""
+    return rule is not None and rule.trigger in COUNTED_ON_DELIVERY
 
 
 def record_check_in_ask(mip_id, rule_code, *, now=None):
@@ -469,12 +485,67 @@ def claim_check_in(mip_id, rule_code, *, now=None):
         previous = asks.get(asked.code)
         if previous is None or previous.last_on != today:   # count this ask once, saved message or not
             asks[asked.code] = RuleAsks((previous.count if previous else 0) + 1, today)
+        previous_ask_at = mip.last_check_in_at
         mip.check_in_count += 1
         mip.last_check_in_at = now
         update_next_check_in(mip, today=today, rules=rules, state=load_state(mip, today=today, asks=asks))
-        mip._change_reason = MIP_HISTORY_REASON_CHECK_IN_ASKED
+        counted_later = counted_on_delivery(asked)
+        mip._change_reason = MIP_HISTORY_REASON_CHECK_IN_CLAIMED if counted_later else MIP_HISTORY_REASON_CHECK_IN_ASKED
         mip.save(update_fields=_ASK_FIELDS)
+        history_id = (mip.history.order_by('-history_id').values_list('history_id', flat=True).first()
+                      if counted_later else None)
 
-    logger.info('[mip] MIP %s: %s asked; next %s on %s', mip_id, asked.code,
+    logger.info('[mip] MIP %s: %s %s; next %s on %s', mip_id, asked.code, 'claimed' if counted_later else 'asked',
                 mip.next_check_in_rule.code if mip.next_check_in_rule else None, mip.next_check_in_on)
-    return CheckInClaim(mip, asked)
+    return CheckInClaim(mip, asked, previous_ask_at, history_id)
+
+
+def confirm_check_in_delivered(claim):
+    """
+    The message of a COUNTED_ON_DELIVERY claim was saved: its History row, still "claimed, not delivered yet",
+    becomes "Check-in asked". Returns True when relabelled. Never raises.
+    """
+    if not counted_on_delivery(claim.rule) or claim.history_id is None:
+        return False
+    try:
+        relabelled = (Mip.history
+                      .filter(history_id=claim.history_id, history_change_reason=MIP_HISTORY_REASON_CHECK_IN_CLAIMED)
+                      .update(history_change_reason=MIP_HISTORY_REASON_CHECK_IN_ASKED))
+    except Exception:
+        logger.exception('[mip] MIP %s: marking %s as delivered in its History failed', claim.mip.pk, claim.rule.code)
+        return False
+    return bool(relabelled)
+
+
+def release_check_in_claim(claim):
+    """
+    Give back a COUNTED_ON_DELIVERY claim whose message was not saved (no text, or the save failed). Under the MIP
+    lock, and only while the MIP still holds this claim: last_check_in_at goes back to its value before the claim,
+    check_in_count down by one, and the next question is worked out again from the MIP's current state. So the
+    question is due again (asked at the next chat opening), and a completion saved meanwhile is kept. The claim's
+    History row keeps "claimed, not delivered yet"; a "claim released" row follows. Any other claim is refused: it
+    counts as asked when claimed. Returns True when given back. Never raises.
+    """
+    if not counted_on_delivery(claim.rule):
+        logger.warning('[mip] MIP %s: %s counts as asked when claimed; claim not released',
+                       claim.mip.pk, claim.rule.code)
+        return False
+    claimed_at = claim.mip.last_check_in_at
+    try:
+        with transaction.atomic():
+            mip = Mip.objects.select_for_update(of=('self',)).get(pk=claim.mip.pk)
+            if mip.last_check_in_at != claimed_at:
+                logger.warning('[mip] MIP %s changed after the %s claim (last ask %s, not %s); claim not released',
+                               mip.pk, claim.rule.code, mip.last_check_in_at, claimed_at)
+                return False
+            mip.last_check_in_at = claim.previous_ask_at
+            mip.check_in_count = max(mip.check_in_count - 1, 0)
+            update_next_check_in(mip, today=_local_day(claimed_at))
+            mip._change_reason = MIP_HISTORY_REASON_CHECK_IN_RELEASED
+            mip.save(update_fields=_ASK_FIELDS)
+    except Exception:
+        logger.exception('[mip] MIP %s: releasing the %s claim failed', claim.mip.pk, claim.rule.code)
+        return False
+    logger.warning('[mip] MIP %s: %s not delivered; claim released, next %s on %s', mip.pk, claim.rule.code,
+                   mip.next_check_in_rule.code if mip.next_check_in_rule else None, mip.next_check_in_on)
+    return True

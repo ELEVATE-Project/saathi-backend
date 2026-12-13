@@ -17,6 +17,12 @@ compose_check_in never raises. With no writer bot, a gateway error, no tool call
 a message that is empty, too long or has a leftover placeholder, it returns the rule's
 template. The chips always come from the rule, never from the LLM.
 
+The completion-date question (trigger COMPLETION_CLAIMED) is asked only while the completion
+date is missing, so a template naming {end_date} can't be used there. When its template
+can't be used (empty, a date not saved, or a placeholder left), the date-free question
+MIP_MSG_CHECK_IN_END_DATE_QUESTION is the reference wording and the fallback instead, so it
+always has text. For every other rule an unusable template gives '' as before.
+
 Callers:
 - The first ASK_START_DATE question, sent right after the download, is the rule's
   fixed template (creation.first_question). It is saved with
@@ -48,11 +54,12 @@ from chatbot.constants.constants import (
     MIP_CHECK_IN_TOOL_MESSAGE, MIP_IDS_KEY, MIP_OTHER_PARAMS_KEY, MIP_STEP_ACTION, MIP_STEP_STATUS,
     MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, QUICK_REPLY_CHIPS_KEY,
 )
+from chatbot.constants.messages import MIP_MSG_CHECK_IN_END_DATE_QUESTION
 from chatbot.llm_models.llm_gateway import (
     build_call_metadata, build_gateway_params, call_llm_gateway, get_effective_provider_model,
 )
 from chatbot.models import CompanyBot, CompanyChat, MipStory
-from chatbot.models.enums import MipStatus, MipStoryStatus
+from chatbot.models.enums import MipCheckInTrigger, MipStatus, MipStoryStatus
 from chatbot.services.mip.check_in_engine import check_in_rows
 from chatbot.services.mip.creation import render_rule_message, rule_chips
 from chatbot.utils.chat_utils import format_message_as_per_openai_format
@@ -99,6 +106,10 @@ def compose_check_in(mip, rule, *, today=None, previous=None):
     """
     chips = rule_chips(rule)
     template = render_rule_message(rule.message_template, mip).strip()
+    if rule.trigger == MipCheckInTrigger.COMPLETION_CLAIMED and (not template or '{' in template or '}' in template):
+        logger.warning('[mip] check-in %s for MIP %s: template can\'t be used; date-free completion-date '
+                       'question used', rule.code, mip.pk)
+        template = render_rule_message(MIP_MSG_CHECK_IN_END_DATE_QUESTION, mip).strip()
     try:
         text, reason = _write(mip, rule, today or timezone.localdate(), template, chips, previous)
     except Exception:
