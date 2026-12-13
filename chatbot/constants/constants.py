@@ -132,6 +132,7 @@ MIP_HISTORY_REASON_ADMIN_EDITED = 'Edited in admin'      # change reason of a su
 MIP_HISTORY_REASON_ADMIN_ADDED = 'Added in admin'        # change reason of a check-in rule added in admin
 MIP_HISTORY_REASON_CHECK_IN_ASKED = 'Check-in asked'                # check_in_engine.record_check_in_ask
 MIP_HISTORY_REASON_CHECK_INS_RECALCULATED = 'Check-ins recalculated'  # the next question's rule was switched off, or the MIP no longer takes it
+MIP_HISTORY_REASON_CHECK_INS_SCHEDULED = 'Check-ins scheduled (MIP made before check-ins)'  # due_check_ins: a pre-upgrade MIP had no next question
 MIP_HISTORY_REASON_START_DATE_SET = 'user set start date'           # start_date.save_start_date, first date
 MIP_HISTORY_REASON_START_DATE_CHANGED = 'user changed start date'   # start_date.save_start_date, later changes
 MIP_HISTORY_REASON_PLAN_EDITED = 'user edited plan'   # creation.update_mip_from_download (a later download that changed the plan)

@@ -28,6 +28,9 @@ oldest MIP first:
 4. Translate, save and send it (delivery.save_and_send_bot_message) with extra_content
    {quick_reply_chips, mip_ids, check_in}, as check_in_messages.check_in_extra_content builds it.
 
+MIPs made before check-ins existed (drop1) have no next question stored, so due_mips first works
+it out for them (_schedule_unscheduled_mips): their start-date question then comes like any other.
+
 Report check-ins (rules triggered by MIP_COMPLETED or STORY_LEFT) stay due and are not sent while
 settings.MIP_SEND_STORY_CHECK_INS is off: their replies (Share now / Later / Continue) belong to the
 story work.
@@ -38,15 +41,16 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.utils import timezone
 
 from chatbot.constants.constants import (
     DEFAULT_LANGUAGE_CODE, LOGGER_NAME, MIP_CHECK_IN_WRITING_POLL_SECONDS, MIP_CHECK_IN_WRITING_SECONDS,
-    MIP_DUE_CHECK_QUIET_SECONDS,
+    MIP_DUE_CHECK_QUIET_SECONDS, MIP_HISTORY_REASON_CHECK_INS_SCHEDULED,
 )
 from chatbot.models import CompanyChat, Mip
-from chatbot.models.enums import MipCheckInTrigger
-from chatbot.services.mip.check_in_engine import check_in_rows, record_check_in_ask
+from chatbot.models.enums import MipCheckInTrigger, MipStatus
+from chatbot.services.mip.check_in_engine import check_in_rows, record_check_in_ask, update_next_check_in
 from chatbot.services.mip.check_in_messages import check_in_extra_content, compose_check_in
 from chatbot.services.mip.delivery import save_and_send_bot_message
 
@@ -55,9 +59,15 @@ logger = logging.getLogger(LOGGER_NAME)
 # Triggers of the report (story) check-ins, sent only when settings.MIP_SEND_STORY_CHECK_INS is on.
 STORY_TRIGGERS = (MipCheckInTrigger.MIP_COMPLETED, MipCheckInTrigger.STORY_LEFT)
 
+# Statuses a MIP made before check-ins can be in while it still takes questions.
+_UNSCHEDULED_STATUSES = (MipStatus.GENERATED, MipStatus.STARTED)
+# Fields _schedule_unscheduled_mips writes.
+_SCHEDULE_FIELDS = ['check_in_count', 'next_check_in_rule', 'next_check_in_on', 'updated_at']
+
 
 def due_mips(session_id, today):
     """The chat's MIPs whose next question is due on or before `today`, oldest first."""
+    _schedule_unscheduled_mips(session_id, today)
     mips = (Mip.objects
             .filter(chat_session__session=session_id, next_check_in_rule__isnull=False,
                     next_check_in_on__lte=today)
@@ -66,6 +76,32 @@ def due_mips(session_id, today):
     if not settings.MIP_SEND_STORY_CHECK_INS:
         mips = mips.exclude(next_check_in_rule__trigger__in=STORY_TRIGGERS)
     return list(mips)
+
+
+def _schedule_unscheduled_mips(session_id, today):
+    """
+    Work out the next question of this chat's MIPs that have none stored but may still take one:
+    MIPs made before check-ins existed (drop1 never set it), so due_mips would never find them.
+    The check-in engine decides, as for every other MIP: a MIP still waiting for its start date gets
+    the start-date question today. Saved only when the engine finds a question, so a MIP with nothing
+    to ask stays as it is. The row lock makes the history API and the socket task schedule a MIP once.
+    Never raises.
+    """
+    try:
+        with transaction.atomic():
+            mips = (Mip.objects.select_for_update(of=('self',))
+                    .filter(chat_session__session=session_id, next_check_in_rule__isnull=True,
+                            status__in=_UNSCHEDULED_STATUSES, is_tracking_declined=False)
+                    .select_related('chat_session'))
+            for mip in mips:
+                if not update_next_check_in(mip, today=today) or mip.next_check_in_rule_id is None:
+                    continue
+                mip._change_reason = MIP_HISTORY_REASON_CHECK_INS_SCHEDULED
+                mip.save(update_fields=_SCHEDULE_FIELDS)
+                logger.info('[mip] MIP %s had no next question (made before check-ins); next %s on %s',
+                            mip.pk, mip.next_check_in_rule.code, mip.next_check_in_on)
+    except Exception:
+        logger.exception('[mip] scheduling MIPs with no next question in chat %s failed', session_id)
 
 
 def chat_was_quiet(session_id, *, now=None):
