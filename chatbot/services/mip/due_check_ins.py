@@ -19,7 +19,9 @@ A MIP's next question is picked on the day it is scheduled. When the user stays 
 overdue (next_check_in_on before today) while a more important question came due since, e.g. a weekly
 progress question still waiting on the plan's end day. So due_mips first works an overdue MIP's
 question out again for today (_recalculate_overdue_mips): the engine then picks the one missed
-question that matters most (the end check-in there), not the one that has waited longest.
+question that matters most (the end check-in there), not the one that has waited longest. A stored
+question the rules don't owe yet but whose stored date has passed (a date moved earlier in admin) is
+left as it is: the claim asks it as stored (check_in_engine.stored_question_due).
 
 For each of the chat's MIPs whose next question is due (next_check_in_on is today or earlier),
 oldest MIP first:
@@ -61,7 +63,9 @@ from chatbot.constants.constants import (
 )
 from chatbot.models import CompanyChat, Mip
 from chatbot.models.enums import MipCheckInTrigger, MipStatus
-from chatbot.services.mip.check_in_engine import check_in_rows, claim_check_in, update_next_check_in
+from chatbot.services.mip.check_in_engine import (
+    check_in_rows, claim_check_in, load_state, next_check_in, rules_for_mip, stored_question_due, update_next_check_in,
+)
 from chatbot.services.mip.check_in_messages import check_in_extra_content, compose_check_in
 from chatbot.services.mip.delivery import save_and_send_bot_message
 
@@ -126,7 +130,9 @@ def _recalculate_overdue_mips(session_id, today):
     (next_check_in_on before today). The stored question was picked on an earlier day; the engine
     picks the one missed question owed today (a higher-priority one may have come due since).
     Saved only when the question changes or is no longer due today, so a MIP that only waited keeps
-    its row and its history. The row lock makes the history API and the socket task do this once.
+    its row and its history. When the rules owe nothing today but the stored question can still be
+    asked (its date was moved earlier, e.g. in admin), it is left as stored for the claim to ask.
+    The row lock makes the history API and the socket task do this once.
     Never raises.
     """
     try:
@@ -138,7 +144,10 @@ def _recalculate_overdue_mips(session_id, today):
             for mip in mips:
                 old_code, old_on = mip.next_check_in_rule.code, mip.next_check_in_on
                 old_rule_id = mip.next_check_in_rule_id
-                update_next_check_in(mip, today=today)
+                rules, state = rules_for_mip(mip), load_state(mip, today=today)
+                if stored_question_due(mip, state, next_check_in(state, rules, today), today):
+                    continue   # the rules owe nothing today; the stored question is due by its date
+                update_next_check_in(mip, today=today, rules=rules, state=state)
                 if mip.next_check_in_rule_id == old_rule_id and mip.next_check_in_on <= today:
                     continue   # same question, still due: nothing to save
                 mip._change_reason = MIP_HISTORY_REASON_CHECK_INS_RECALCULATED
