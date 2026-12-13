@@ -43,6 +43,7 @@ Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
 can have no user_id of its own, e.g. when the local token decode gave none.
 """
 import logging
+from collections import Counter
 from typing import NamedTuple
 
 from django.conf import settings
@@ -367,7 +368,7 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
     the files with it, see saved_mip_goal). The title and every other MipDetails field from the plan are
     replaced; the language stays. A step whose action text is unchanged keeps its own status (done or
     pending), also when the same text is in more than one step (see _keep_step_status); a new or reworded
-    step is pending. When the plan or title changed, the saved file links are
+    step, and a new copy of a repeated step, is pending. When the plan or title changed, the saved file links are
     cleared, because they show the old plan (history reason "user edited plan"). The unchanged plan
     downloaded again changes nothing here: its links stay until save_mip_files replaces one. When the
     plan's length changes and the MIP has a start date, the planned end date and the next check-in are
@@ -477,17 +478,25 @@ def _keep_step_status(old_steps, new_steps):
     The new steps, each with the status of one old step with the same action text (else pending). Each old
     step is used once, in list order: first one in the same week, then one in another week (a step moved
     to another week). So steps that share their text keep their own status.
+    The other-week match is only for an action in exactly one old and one new step. When the action is
+    repeated, a copy in a new week can be a moved copy or a new one (steps have no id), so it starts
+    pending and never takes a removed copy's status.
     """
     unused = {}   # action text -> old steps with that text not matched yet
     for step in old_steps or []:
         if isinstance(step, dict):
             unused.setdefault(_step_key(step), []).append(step)
+    old_counts = {key: len(steps) for key, steps in unused.items()}
+    new_counts = Counter(_step_key(step) for step in new_steps)
     matched = [None] * len(new_steps)
     for same_week in (True, False):
         for i, step in enumerate(new_steps):
             if matched[i] is not None:
                 continue
-            candidates = unused.get(_step_key(step), [])
+            key = _step_key(step)
+            if not same_week and not (old_counts.get(key) == 1 and new_counts[key] == 1):
+                continue
+            candidates = unused.get(key, [])
             old = next((s for s in candidates if not same_week or _week_key(s) == _week_key(step)), None)
             if old is not None:
                 matched[i] = old
