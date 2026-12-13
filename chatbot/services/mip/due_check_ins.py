@@ -25,12 +25,14 @@ For each of the chat's MIPs whose next question is due (next_check_in_on is toda
 oldest MIP first:
 1. Skip it when a check-in for it was already saved today: at most one ask per MIP per day, also
    when the claim at creation failed and the MIP still looks due.
-2. Claim the ask: check_in_engine.record_check_in_ask records it and moves the MIP to its next
-   question. Nothing is sent when it returns None (already asked today, no longer this
-   question, or the MIP no longer takes it: paused, closed or tracking declined since it was
-   stored). This lock is what stops the two callers from both sending it.
-3. Write the text: check_in_messages.compose_check_in (the check-in writer bot, else the rule's
-   template; the chips always come from the rule).
+2. Claim the ask: check_in_engine.claim_check_in picks, under the MIP lock, the question owed
+   today (it can differ from the stored one, e.g. the end check-in instead of a midpoint stored
+   for the end day), records it and moves the MIP to its next question. Nothing is sent when it
+   returns None (already asked today, no longer this question, nothing owed today, or the MIP no
+   longer takes it: paused, closed or tracking declined since it was stored). This lock is what
+   stops the two callers from both sending it.
+3. Write the text for the claimed rule: check_in_messages.compose_check_in (the check-in writer
+   bot, else the rule's template; the chips always come from the rule).
 4. Translate, save and send it (delivery.save_and_send_bot_message) with extra_content
    {quick_reply_chips, mip_ids, check_in}, as check_in_messages.check_in_extra_content builds it.
 
@@ -59,7 +61,7 @@ from chatbot.constants.constants import (
 )
 from chatbot.models import CompanyChat, Mip
 from chatbot.models.enums import MipCheckInTrigger, MipStatus
-from chatbot.services.mip.check_in_engine import check_in_rows, record_check_in_ask, update_next_check_in
+from chatbot.services.mip.check_in_engine import check_in_rows, claim_check_in, update_next_check_in
 from chatbot.services.mip.check_in_messages import check_in_extra_content, compose_check_in
 from chatbot.services.mip.delivery import save_and_send_bot_message
 
@@ -252,14 +254,16 @@ def _saved_today(mip, today):
 
 
 def _send_check_in(mip, *, today, now, language, channel_name):
-    """Claim, write, save and send the MIP's due question. True when it was saved. Never raises."""
+    """Claim, write, save and send the question owed today. True when it was saved. Never raises."""
     rule = mip.next_check_in_rule
     try:
         if _saved_today(mip, today):
             logger.info('[mip] MIP %s already has a check-in saved today; %s not sent', mip.pk, rule.code)
             return False
-        if record_check_in_ask(mip.pk, rule.code, now=now) is None:
+        claim = claim_check_in(mip.pk, rule.code, now=now)
+        if claim is None:
             return False
+        rule = claim.rule   # the question owed today, which may differ from the stored one
         written = compose_check_in(mip, rule, today=today)
         if not written.text:
             logger.error('[mip] check-in %s for MIP %s has no text (empty rule template); not sent',
