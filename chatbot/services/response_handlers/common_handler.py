@@ -999,10 +999,13 @@ class CommonResponseHandler(BaseResponseHandler):
         The ask is claimed (recorded) right after creation, before the download message and the
         question go out: the next question moves to tomorrow, so nothing else (the chat-open
         sender, on a reconnect) can ask it again today. If the claim fails, the question is still
-        sent; if it returns None, the question was already asked and is not sent again.
+        sent; if it returns None (already asked, or no longer due today), it is not sent.
+        A first question whose saved date is after today (a flow whose first rule waits some days) is
+        neither claimed nor sent here, also when a claim would fail: the chat-open sender asks it on its date.
         """
         from django.utils import timezone
 
+        from chatbot.models import Mip
         from chatbot.models.company_models import Flow
         from chatbot.services.mip.check_in_engine import record_check_in_ask
         from chatbot.services.mip.creation import (
@@ -1038,17 +1041,30 @@ class CommonResponseHandler(BaseResponseHandler):
 
         rule = mip.next_check_in_rule
         question = first_question(rule, mip.title)
+        today = timezone.localtime(now).date()
+        try:
+            # The saved date, not the instance's: it can have changed since creation (e.g. in admin).
+            due_on = Mip.objects.filter(pk=mip.pk).values_list('next_check_in_on', flat=True).first()
+        except Exception:
+            logger.exception('[mip] reading the first question date of MIP %s failed; using the date set at '
+                             'creation', mip.pk)
+            due_on = mip.next_check_in_on
         if rule is None:
             logger.error('[mip] no active ASK_START_DATE rule for flow %r; MIP %s created without the '
                          'start-date question (run the sync_saathi_bot script)', flow_name, mip.pk)
         elif question is None:
             logger.error('[mip] check-in rule %s of flow %r has an empty message; MIP %s created without the '
                          'start-date question', rule.code, flow_name, mip.pk)
+        elif due_on is None or due_on > today:
+            # Not due yet: not claimed or sent now (a failed claim must not send it early either).
+            # The chat-open sender asks it on its date.
+            logger.info('[mip] first question %s for MIP %s is due on %s; asked on that day', rule.code, mip.pk, due_on)
+            question = None
         else:
             try:
                 claimed = record_check_in_ask(mip.pk, rule.code, now=now)
                 if claimed is None:
-                    logger.info('[mip] start-date question for MIP %s was already asked; not sent again', mip.pk)
+                    logger.info('[mip] start-date question for MIP %s not claimed (already asked or no longer due); not sent', mip.pk)
                     question = None
                 else:
                     mip = claimed

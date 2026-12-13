@@ -12,7 +12,8 @@ date set or changed, a completion claim, completion, reopen, pause/resume, track
 switched off or on, and story events. claim_check_in records an ask (the claim, made before
 the question is saved and sent) and moves to the next question. Under the MIP lock it asks the
 question owed today, which can differ from the stored one, and it refuses a question the MIP's
-current state no longer takes, so a caller that skipped the recalculation sends nothing. When the
+current state no longer takes, or whose stored date is now later than today, so a caller that skipped the
+recalculation, or found the date due before it was moved, sends nothing. When the
 rules owe nothing today but the stored date has come (a date moved earlier in admin), it asks the
 stored question (stored_question_due).
 
@@ -390,7 +391,8 @@ def claim_check_in(mip_id, rule_code, *, now=None):
     """
     Record that the MIP's stored next question (`rule_code`) is being asked now, and move on to
     the next one. This is the claim: call it before saving and sending, and send only the rule it
-    returns. Under the MIP lock the engine picks the question owed today (one missed question, the
+    returns. The stored date is read under the MIP lock: a date later than today is never asked early.
+    On a stored date of today or earlier the engine picks the question owed today (one missed question, the
     highest priority); it can differ from the stored one, which was picked on an earlier day (e.g. a
     midpoint stored for the end day, when the end check-in is owed). When the rules owe nothing today
     but the stored date has come (moved earlier in admin), the stored question is asked as stored.
@@ -435,14 +437,16 @@ def claim_check_in(mip_id, rule_code, *, now=None):
                            'next question recalculated', mip_id, mip.status, mip.is_tracking_declined, rule_code)
             return None
 
+        if mip.next_check_in_on > today:
+            # Read under the lock: the date was moved later after the caller found it due (e.g. in admin).
+            # Left as stored and asked on that day, even when the rules owe a question today.
+            logger.info('[mip] MIP %s: %s is now due on %s; not asked today', mip_id, rule_code, mip.next_check_in_on)
+            return None
+
         # The question owed today. Not asked today yet (checked above), so it is never moved to tomorrow here.
         owed = next_check_in(state, rules, today)
         if owed is not None and owed.due_on <= today:
             asked = owed.rule
-        elif mip.next_check_in_on > today:
-            # Moved to a later day since it was found due (e.g. in admin): left as stored, asked on that day.
-            logger.info('[mip] MIP %s: %s is now due on %s; not asked today', mip_id, rule_code, mip.next_check_in_on)
-            return None
         elif stored_question_due(mip, state, owed, today):
             # The rules owe nothing today, but the stored date has come (e.g. moved earlier in admin).
             asked = rule
