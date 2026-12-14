@@ -366,6 +366,21 @@ MIP_DEFAULT_MAX_PER_CHAT = max(int((os.getenv('MIP_DEFAULT_MAX_PER_CHAT') or '')
 # "Share now" / "Later" / "Continue" replies; they stay due meanwhile and are sent once it is on.
 MIP_SEND_STORY_CHECK_INS = (os.getenv('MIP_SEND_STORY_CHECK_INS') or 'false').strip().lower() == 'true'
 
+# Mitra, which writes the celebratory report (chatbot/services/mip/mitra_client.py, which also joins hosts
+# and paths whatever their slashes). The paths default to Mitra's agreed ones, so a path move on Mitra's
+# side is an env change. The timeout is 10s when empty or not a number from 1 to 300.
+MITRA_API_BASE_URL = (os.getenv('MITRA_API_BASE_URL') or '').strip()
+MITRA_FE_BASE_URL = (os.getenv('MITRA_FE_BASE_URL') or '').strip()
+MITRA_FLOW_ROUTE = (os.getenv('MITRA_FLOW_ROUTE') or '').strip()
+MITRA_SESSION_API_PATH = (os.getenv('MITRA_SESSION_API_PATH') or '').strip() or '/api/external/chat-session/'
+MITRA_FE_LOGIN_PATH = (os.getenv('MITRA_FE_LOGIN_PATH') or '').strip() or '/login'
+try:
+    MITRA_TIMEOUT_SECONDS = float((os.getenv('MITRA_TIMEOUT_SECONDS') or '').strip() or 10)
+except ValueError:
+    MITRA_TIMEOUT_SECONDS = 10.0
+if not 1 <= MITRA_TIMEOUT_SECONDS <= 300:  # also catches nan and inf
+    MITRA_TIMEOUT_SECONDS = 10.0
+
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Your Project API',
     'DESCRIPTION': 'Your project description',
