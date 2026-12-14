@@ -39,8 +39,9 @@ oldest MIP first:
    {quick_reply_chips, mip_ids, check_in}, as check_in_messages.check_in_extra_content builds it.
 5. The completion-date question (check_in_engine.COUNTED_ON_DELIVERY) counts only when its message
    was saved: check_in_engine.confirm_check_in_delivered marks it asked; when nothing was saved,
-   check_in_engine.release_check_in_claim gives the claim back, so it is asked at the next opening.
-   Every other question stays claimed whether or not its message was saved.
+   check_in_engine.release_check_in_claim gives the claim back, so it is asked at the next opening,
+   and nothing is sent to the socket (else the user would see it twice). Every other question stays
+   claimed, and is sent, whether or not its message was saved.
 
 MIPs made before check-ins existed (drop1) have no next question stored, so due_mips first works
 it out for them (_schedule_unscheduled_mips): their start-date question then comes like any other.
@@ -295,6 +296,7 @@ def _send_check_in(mip, *, today, now, language, channel_name):
                 channel_name=channel_name,
                 step=chat_session.current_step,
                 what=f'{rule.code} check-in for MIP {mip.pk}',
+                only_if_saved=counted_on_delivery(rule),
             )
     except Exception:
         logger.exception('[mip] sending check-in %s for MIP %s failed', rule.code, mip.pk)

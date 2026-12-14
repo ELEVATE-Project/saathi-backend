@@ -544,7 +544,10 @@ def release_check_in_claim(claim):
             mip._change_reason = MIP_HISTORY_REASON_CHECK_IN_RELEASED
             mip.save(update_fields=_ASK_FIELDS)
     except Exception:
-        logger.exception('[mip] MIP %s: releasing the %s claim failed', claim.mip.pk, claim.rule.code)
+        # The claim stays used: the question is asked again on the next date the claim stored, not today.
+        logger.exception('[mip] MIP %s (chat %s): releasing the %s claim failed; not delivered today, next %s. Claimed '
+                         'at %s, asked before at %s, History row %s', claim.mip.pk, claim.mip.chat_session.session,
+                         claim.rule.code, claim.mip.next_check_in_on, claimed_at, claim.previous_ask_at, claim.history_id)
         return False
     logger.warning('[mip] MIP %s: %s not delivered; claim released, next %s on %s', mip.pk, claim.rule.code,
                    mip.next_check_in_rule.code if mip.next_check_in_rule else None, mip.next_check_in_on)

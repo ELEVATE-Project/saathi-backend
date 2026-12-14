@@ -8,7 +8,8 @@ between: translate the English text and its chips to the chat language (translat
 save the bot message in the chat (save_in_company_db, other_params.extra_content), then send it to
 the chat's socket (send_bot_message) when there is one. The message is saved first because the
 chat shows saved messages when it is opened, so a failed send loses nothing. Each step fails on its
-own without stopping the next one.
+own without stopping the next one, except with only_if_saved: a message that was not saved is then not
+sent (the completion-date question, which is asked again when it was not saved).
 
 send_check_ins_done tells the chat's socket that the chat-open check-in task has ended (see
 WS_EVENT_MIP_CHECK_INS_DONE).
@@ -30,11 +31,12 @@ logger = logging.getLogger(LOGGER_NAME)
 
 
 def save_and_send_bot_message(*, message, extra_content, session_id, profile_id, language, company_bot,
-                              channel_name=None, step=None, what='MIP message'):
+                              channel_name=None, step=None, what='MIP message', only_if_saved=False):
     """
     Translate, save and (with a channel_name) send one bot message. `message` is English;
     `extra_content` is saved and sent with it (its chips translated). `what` names the message in
-    the logs. Returns True when the message was saved. Never raises.
+    the logs. With `only_if_saved`, a message whose save failed is not sent. Returns True when the
+    message was saved, whether or not the send worked. Never raises.
     """
     translated_message = None
     try:
@@ -59,7 +61,7 @@ def save_and_send_bot_message(*, message, extra_content, session_id, profile_id,
     except Exception:
         logger.exception('[mip] saving the %s failed', what)
 
-    if channel_name:
+    if channel_name and (saved or not only_if_saved):
         try:
             # Tagged with its chat and profile: a socket that now serves another chat drops it.
             send_bot_message(channel_name, translated_message or message, FINISH_REASON_STOP, step, extra_content,
