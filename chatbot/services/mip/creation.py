@@ -42,6 +42,7 @@ Mip.user_id is the chat's user_id, else the owner profile's Elevate userid
 (Profile.userid, from Elevate's verified response). A chat signed in through Elevate
 can have no user_id of its own, e.g. when the local token decode gave none.
 """
+import json
 import logging
 from collections import Counter
 from typing import NamedTuple
@@ -235,6 +236,58 @@ def build_mip_content(arguments):
         'action_steps': steps,
         'success_indicators': indicators,
     }, None
+
+
+def plan_to_save(arguments):
+    """(content, None) when these download_file arguments carry a complete plan, which is saved as the chat's MIP
+    or as an edit of it; else (None, reason)."""
+    if not is_mip_download(arguments):
+        return None, 'not a MIP download'
+    return build_mip_content(arguments)
+
+
+class PreparedDownload(NamedTuple):
+    """A download_file call's arguments, ready to save and render (prepare_download)."""
+    arguments: object      # parsed, with the goal of the chat's MIP
+    content: dict | None   # the complete plan to save, or None when nothing would be saved
+    goal_checked: bool     # False: the saved goal could not be read, so `content` can't be relied on
+
+    @property
+    def may_save_mip(self):
+        return self.content is not None or not self.goal_checked
+
+
+def prepare_download(raw_arguments, chat_session):
+    """
+    Parse download_file arguments, set the goal of the chat's MIP on a plan (the goal never changes once the MIP
+    is created, whatever the model sent), and work out the plan to save.
+
+    The one place that decides whether a download saves a MIP. The tool loop uses it to refuse a download in a
+    turn holding retrieved text (tools.refuse_untrusted_download), and the download handler to save and render
+    the download, so the two can't read the same call differently. Example: a plan sent without its goal looks
+    partial, but the saved goal completes it. The saved MIP's state can still turn a save into no save (its end
+    date is given, the chat is at its limit), never the other way round.
+    """
+    arguments = raw_arguments
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except Exception:
+            import json_repair
+            arguments = json_repair.repair_json(arguments, return_objects=True)
+    goal_checked = True
+    if is_mip_download(arguments):
+        arguments = dict(arguments)
+        try:
+            goal = saved_mip_goal(chat_session)
+        except Exception:
+            logger.exception('[download_file] reading the saved MIP goal failed; the goal is not checked')
+            goal, goal_checked = None, False
+        if goal and arguments.get(MIP_ARG_GOAL) != goal:
+            logger.info('[download_file] the goal differs from the saved MIP goal; the saved goal is used')
+            arguments[MIP_ARG_GOAL] = goal
+    content, _ = plan_to_save(arguments)
+    return PreparedDownload(arguments, content, goal_checked)
 
 
 def get_max_per_chat(company_bot):

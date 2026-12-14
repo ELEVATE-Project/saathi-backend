@@ -19,9 +19,12 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   gets extra_content.action {type: NEW_CHAT, label, carry_text}: saathi-frontend shows a "Start a new chat"
   button that opens a new chat and sends carry_text (the request plus those details) as its first message.
 
-claim_mip_completion, complete_mip and close_mip are refused in a turn that holds retrieved text (KB chunks,
-web results: `untrusted_context`), so text from a document or web page can't claim, complete or close a MIP:
-the claim and the completion date each come from a turn with only the user's own words.
+In a turn that holds retrieved text (KB chunks, web results: `untrusted_context`) every tool that can change a MIP
+is refused, so text from a document or web page can't change one: Saathi can propose the change there, and the
+user's reply starts the turn that saves it. Only MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT run there (they save
+nothing). download_file, which saves a complete plan, is refused the same way by refuse_untrusted_download.
+This is not proof of approval: a turn without retrieved text only shows that no such text could ask for the
+change. That the user really said or confirmed it still depends on the model following its prompt.
 
 Every tool checks first that the chat belongs to the signed-in profile and the MIP to the chat; the
 model's mip_id is never trusted on its own. Without a mip_id, the chat's latest MIP is used (one MIP per
@@ -41,7 +44,7 @@ from chatbot.constants.constants import (
     MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE, MIP_TOOL_ARG_END_DATE_UNKNOWN,
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
-    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_TOOLS_NEED_CLEAN_TURN,
+    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY, MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT,
     MIP_TOOL_NAMES, MIP_TOOL_NEXT_CLAIM_ASK_END_DATE, MIP_TOOL_NEXT_CLAIM_ASK_START_DATE, MIP_TOOL_NEXT_CLAIM_FIRST,
     MIP_TOOL_NEXT_CLAIM_WITHDRAWN, MIP_TOOL_NEXT_CLOSED, MIP_TOOL_NEXT_COMPLETED,
     MIP_TOOL_NEXT_NEEDS_FRESH_REPLY, MIP_TOOL_NEXT_NEW_CHAT_BUTTON,
@@ -60,6 +63,7 @@ from chatbot.constants.messages import (
 from chatbot.models import ChatSession, Mip, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import completion
+from chatbot.services.mip.creation import prepare_download
 from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
 from chatbot.services.mip.start_date import format_day, refusal_message, save_start_date
 from chatbot.services.session_ownership import is_session_owner
@@ -90,7 +94,7 @@ def execute_mip_tool(name, arguments, *, session_id, profile_id, today=None, on_
     """Run one MIP tool call for this chat and profile; returns a MipToolResult.
 
     `on_limit` is the bot's other_params.mip.on_limit, read by suggest_new_chat only. `untrusted_context`: the
-    turn already holds retrieved text, so claim_mip_completion, complete_mip and close_mip are refused.
+    turn already holds retrieved text, so every tool that can change a MIP is refused.
     """
     arguments = arguments if isinstance(arguments, dict) else {}
     try:
@@ -99,8 +103,7 @@ def execute_mip_tool(name, arguments, *, session_id, profile_id, today=None, on_
             logger.warning('[mip] tool %s refused for session %s profile %s: %s', name, session_id, profile_id,
                            problem)
             return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, message=problem, next=MIP_TOOL_NEXT_NOT_SAVED), {})
-        if untrusted_context and name in MIP_TOOLS_NEED_CLEAN_TURN \
-                and not (name == MIP_TOOL_CLAIM_COMPLETION and _flag(arguments.get(MIP_TOOL_ARG_WITHDRAW))):
+        if untrusted_context and name not in MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT:
             logger.warning('[mip] tool %s refused for session %s MIP %s: the turn holds retrieved text', name,
                            session_id, mip.pk)
             return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, message=MIP_MSG_TOOL_NEEDS_USER_REPLY,
@@ -115,6 +118,21 @@ def execute_mip_tool(name, arguments, *, session_id, profile_id, today=None, on_
     except Exception:
         logger.exception('[mip] tool %s failed for session %s', name, session_id)
     return MipToolResult(_result(MIP_TOOL_RESULT_ERROR, message=MIP_MSG_TOOL_FAILED, next=MIP_TOOL_NEXT_NOT_SAVED), {})
+
+
+def refuse_untrusted_download(arguments, *, session_id):
+    """The refusal the model reads for a download_file call in a turn holding retrieved text, or None when the
+    download saves no MIP (a partial plan, a knowledge download) and may go on. An unchanged plan is refused too:
+    its files, rendered from the model's own arguments, would replace the saved ones. Refuses when it can't tell."""
+    try:
+        chat = ChatSession.objects.filter(session=session_id).first()
+        if not prepare_download(arguments, chat).may_save_mip:
+            return None
+    except Exception:
+        logger.exception('[mip] checking a download for session %s failed; it is refused', session_id)
+    logger.warning('[mip] download_file refused for session %s: the turn holds retrieved text', session_id)
+    return _result(MIP_TOOL_RESULT_REFUSED, message=MIP_MSG_TOOL_NEEDS_USER_REPLY,
+                   next=MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY)
 
 
 def _set_start_date(mip, arguments, call):

@@ -5,12 +5,14 @@ from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
 from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.constants.constants import (
-    CHIPS_FOLLOW_UP_INSTRUCTION, EXTRA_CONTENT_KEY, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
+    CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
+    MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
     MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_ON_LIMIT_KEY, MIP_OTHER_PARAMS_KEY,
     MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME, RETRIEVED_CONTENT_TAG_PATTERN,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
-    SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
+    SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
+    WEB_SEARCH_TOOL_NAME,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -774,9 +776,28 @@ class BaseResponseHandler(ABC):
                     err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None, turn_usage,
                     request_ids, turn_extra=turn_extra,
                 )
-            if not unoffered and tool_name not in self._executable_tools:
+            # Retrieved text the model has seen before making this response's calls: KB chunks or web results of
+            # earlier calls (retrieved_chunks), or a web search in this same response (its results reach the
+            # model inside the response). Such a turn can't change a MIP (mip/tools.py).
+            # A call with no search count, results or citations did not search (web_calls_no_evidence),
+            # wherever it comes in the turn: only unsure calls that showed some sign of a search count here.
+            unsure_searches = turn_usage.get('web_searches_unsure', 0) - turn_usage.get('web_calls_no_evidence', 0)
+            untrusted_seen = bool(retrieved_chunks) or bool(web_chunks) \
+                or bool(turn_usage.get('web_searches')) or unsure_searches > 0
+            untrusted_download = untrusted_seen and not unoffered and tool_name == DOWNLOAD_FILE_TOOL_NAME
+            # A complete plan's download saves a MIP: refused here, before the download handler saves, renders or
+            # sends anything. The model reads the refusal as the tool's result and asks the user.
+            download_refusal = None
+            if untrusted_download:
+                from chatbot.services.mip.tools import refuse_untrusted_download
+                download_refusal = refuse_untrusted_download(arguments, session_id=session_id)
+
+            if not unoffered and tool_name not in self._executable_tools and download_refusal is None:
                 logger.info(f'[tool_loop] passing through tool={tool_name} to process_response')
                 response_data, extra, finish = result
+                if untrusted_download:
+                    extra = extra or {}
+                    extra[UNTRUSTED_TURN_KEY] = True
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
@@ -796,19 +817,13 @@ class BaseResponseHandler(ABC):
                 else:
                     tool_result_text = f'Tool "{tool_name}" is not available in this chat. Answer without it.'
                 call_results.append(({'id': tool_call_id, 'name': tool_name, 'arguments': arguments}, tool_result_text))
+            elif download_refusal is not None:
+                call_results.append(({'id': tool_call_id, 'name': tool_name, 'arguments': arguments}, download_refusal))
             else:
                 calls = parallel_calls or [{'id': tool_call_id, 'name': tool_name, 'arguments': arguments}]
                 if len(calls) > 1:
                     logger.info(f'[tool_loop] iteration={iteration} {len(calls)} tool calls in one response')
                 kb_ran_before = kb_searched  # calls of this same response all run
-                # Retrieved text the model has seen before making these calls: KB chunks or web results of
-                # earlier calls (retrieved_chunks), or a web search in this same response (its results reach the
-                # model inside the response). Such a turn can't complete, close or claim a MIP (mip/tools.py).
-                # A call with no search count, results or citations did not search (web_calls_no_evidence),
-                # wherever it comes in the turn: only unsure calls that showed some sign of a search count here.
-                unsure_searches = turn_usage.get('web_searches_unsure', 0) - turn_usage.get('web_calls_no_evidence', 0)
-                untrusted_seen = bool(retrieved_chunks) or bool(web_chunks) \
-                    or bool(turn_usage.get('web_searches')) or unsure_searches > 0
                 for call in calls:
                     if call['name'] == 'search_knowledge_base' and kb_ran_before:
                         logger.info('[tool_loop] repeated search_knowledge_base call — not run again')
@@ -1080,7 +1095,14 @@ class BaseResponseHandler(ABC):
                 tc_name = passthrough_tc.get('function', {}).get('name') or passthrough_tc.get('name', '')
                 raw_args = passthrough_tc.get('function', {}).get('arguments', '{}')
                 arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                return {'function_call': {'name': tc_name, 'arguments': arguments}}, None, 'function_call'
+                # Internal, taken off by the tool loop: needed when it answers the call itself (a refused download).
+                passthrough_extra = {'_tool_call_id': passthrough_tc.get('id')}
+                web_chunks = self._extract_citation_chunks(message)
+                if web_chunks:
+                    passthrough_extra['_web_chunks'] = web_chunks
+                if thinking_blocks:
+                    passthrough_extra['_thinking_blocks'] = thinking_blocks
+                return {'function_call': {'name': tc_name, 'arguments': arguments}}, passthrough_extra, 'function_call'
 
             # T50: a call to a tool this request did not offer (web_search with web search off, or a made-up name).
             # The tool loop answers it with an error result; it must not fall through to the text below.
@@ -1267,7 +1289,10 @@ class BaseResponseHandler(ABC):
                     # Signal to process_response handlers that text was already sent to WS
                     extra_for_tool['_text_streamed_to_ws'] = True
                 unoffered = self._is_unoffered_tool(tc['name'], tools, web_offered)  # T50
-                if tc['name'] in self._executable_tools or unoffered:
+                # Answered by the tool loop: the tools it runs, one not offered, or a refused download.
+                answered_by_loop = (tc['name'] in self._executable_tools or unoffered
+                                    or tc['name'] == DOWNLOAD_FILE_TOOL_NAME)
+                if answered_by_loop:
                     extra_for_tool['_tool_call_id'] = tc['id'] or None
                     if thinking_blocks:
                         extra_for_tool['_thinking_blocks'] = thinking_blocks
@@ -1279,7 +1304,7 @@ class BaseResponseHandler(ABC):
                     )
                 if unoffered:
                     extra_for_tool['_unoffered_tool'] = True
-                if citation_chunks and (tc['name'] in self._executable_tools or unoffered):
+                if citation_chunks and answered_by_loop:
                     extra_for_tool['_web_chunks'] = citation_chunks  # T50: kept by the tool loop
                 extra_for_tool = extra_for_tool or None
                 return {'function_call': {'name': tc['name'], 'arguments': tc_arguments}}, extra_for_tool, 'function_call'

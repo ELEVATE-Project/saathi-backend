@@ -1,6 +1,7 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
 from chatbot.constants.constants import (
-    MIP_ARG_GOAL, MIP_HISTORY_REASON_FILES_SAVED, MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE,
+    DOWNLOAD_FILE_TOOL_NAME, MIP_HISTORY_REASON_FILES_SAVED, MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY,
+    MIP_READY_MESSAGE, UNTRUSTED_TURN_KEY,
 )
 from chatbot.constants.messages import MSG_MIP_DOWNLOAD_UNAVAILABLE, MSG_MIP_PLAN_UPDATED
 from chatbot.models.company_models import CompanyStateMachine
@@ -1009,16 +1010,13 @@ class CommonResponseHandler(BaseResponseHandler):
         from chatbot.models.company_models import Flow
         from chatbot.services.mip.check_in_engine import record_check_in_ask
         from chatbot.services.mip.creation import (
-            MipFollowup, build_mip_content, create_mip_from_download, first_question, is_mip_download,
-            update_mip_from_download,
+            MipFollowup, create_mip_from_download, first_question, plan_to_save, update_mip_from_download,
         )
         from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
 
-        if not is_mip_download(arguments):
-            return None
-        content, reason = build_mip_content(arguments)
+        content, reason = plan_to_save(arguments)
         if content is None:
-            logger.info('[mip] plan not complete (%s); MIP not saved', reason)
+            logger.info('[mip] no complete plan (%s); MIP not saved', reason)
             return None
 
         now = timezone.now()   # one clock read for creation and the claim, so both see the same day
@@ -1082,24 +1080,6 @@ class CommonResponseHandler(BaseResponseHandler):
             plan=content,
         )
 
-    def _keep_saved_mip_goal(self, arguments, original_arguments, chat_session):
-        """Set a plan download's goal (both copies) to the goal of the chat's MIP, when the chat has one."""
-        from chatbot.services.mip.creation import is_mip_download, saved_mip_goal
-
-        if not isinstance(arguments, dict) or not is_mip_download(arguments):
-            return
-        try:
-            goal = saved_mip_goal(chat_session)
-        except Exception:
-            logger.exception('[download_file] reading the saved MIP goal failed; the goal is not checked')
-            return
-        if not goal:
-            return
-        if arguments.get(MIP_ARG_GOAL) != goal:
-            logger.info('[download_file] the goal differs from the saved MIP goal; the saved goal is used')
-        arguments[MIP_ARG_GOAL] = goal
-        original_arguments[MIP_ARG_GOAL] = goal
-
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
         """
@@ -1124,6 +1104,22 @@ class CommonResponseHandler(BaseResponseHandler):
             what=f'start-date question for MIP {mip_followup.mip.pk}',
         )
 
+    def _send_download_unavailable(self, *, chat_session, chunks, company_bot, session_id, channel_name, language,
+                                   profile_id, bot_history_id):
+        """Send and save the "download is not available right now" reply, with no file; returns it."""
+        message = MSG_MIP_DOWNLOAD_UNAVAILABLE
+        translated_message = translate_and_send_message(
+            accumulated_message=message, current_channel_name=channel_name,
+            current_step_number=chat_session.current_step, finish_reason='stop', route=language,
+            company_bot=company_bot,
+        )
+        save_in_company_db(
+            session_id=session_id, profile_id=profile_id, initiated_by='AI', message=message, chunks=chunks,
+            status=ChatStatus.IN_PROGRESS, translated_message=translated_message, stage=None,
+            bot_history_id=bot_history_id,
+        )
+        return message
+
     def _handle_freeflow_function_call(self, response, chat_session, chunks, **kwargs):
         """Handle function calls for FREE_FLOW bots (like download_file)"""
         
@@ -1139,23 +1135,32 @@ class CommonResponseHandler(BaseResponseHandler):
         
         function_call_data = response.get('function_call', {})
         function_name = function_call_data.get('name')
-        arguments_str = function_call_data.get('arguments', '{}')
-        
-        # Parse arguments if it's a string
-        if isinstance(arguments_str, str):
-            try:
-                arguments = json.loads(arguments_str)
-            except:
-                import json_repair
-                arguments = json_repair.repair_json(arguments_str, return_objects=True)
-        else:
-            arguments = arguments_str
-        
+
+        # Parsed, with the saved goal on a plan: a MIP's goal never changes once it is created, so a later plan
+        # download in this chat is rendered and saved with it, whatever the model sent. The tool loop decides with
+        # the same function whether a download would save a MIP.
+        from chatbot.services.mip.creation import prepare_download
+        prepared = prepare_download(function_call_data.get('arguments', '{}'), chat_session)
+        arguments = prepared.arguments
+
         logger.info(f"Function: {function_name}, Arguments: {arguments}")
         print(f"DEBUG: Function: {function_name}, Arguments: {arguments}")
         
         # Handle download_file function
-        if function_name == 'download_file':
+        if function_name == DOWNLOAD_FILE_TOOL_NAME:
+            # Second check, before anything is saved, rendered or sent: the turn holds retrieved text (KB chunks,
+            # web results), so no MIP may be created or changed. The tool loop already refuses such a download
+            # (mip/tools.py refuse_untrusted_download); this covers a call it let through, e.g. the chat got its
+            # MIP in between.
+            if prepared.may_save_mip and (kwargs.get('llm_extra_content') or {}).get(UNTRUSTED_TURN_KEY):
+                logger.error('[download_file] session %s: plan download refused before saving, the turn holds '
+                             'retrieved text', session_id)
+                return self._send_download_unavailable(
+                    chat_session=chat_session, chunks=chunks, company_bot=company_bot, session_id=session_id,
+                    channel_name=channel_name, language=language, profile_id=profile_id,
+                    bot_history_id=kwargs.get('bot_history_id'),
+                )
+
             from chatbot.models.chat_models import ChatSession as _ChatSession
             from chatbot.services.mip.creation import save_mip_files
             from chatbot.utils.media_preview.media_creation import render_template_to_pdf, render_docx_from_template
@@ -1178,9 +1183,6 @@ class CommonResponseHandler(BaseResponseHandler):
             # Keep the LLM's English arguments: the MIP record is saved from these
             # (the translated copy below only renders the user's PDF/DOCX).
             original_arguments = dict(arguments) if isinstance(arguments, dict) else {}
-            # A MIP's goal never changes once it is created: a later plan download in this chat
-            # is rendered and saved with the saved goal, whatever the model sent.
-            self._keep_saved_mip_goal(arguments, original_arguments, chat_session)
 
             # Save the MIP now, when the user clicked Download, before the files are translated and
             # rendered: the MIP must not depend on its files (Gotenberg down, upload failed). The
