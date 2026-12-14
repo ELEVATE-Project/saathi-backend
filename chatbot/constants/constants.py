@@ -57,6 +57,11 @@ MIP_LATEST_ID_ANNOTATION = 'latest_mip_id'
 MIP_LATEST_STATUS_ANNOTATION = 'latest_mip_status'
 MIP_LATEST_STORY_STATUS_ANNOTATION = 'latest_mip_story_status'
 
+# ── Model override (llm_gateway.get_effective_provider_model) ────────────────
+# CompanyBot.other_params key: a model name that overrides gateway_model.
+# It belongs to the bot's current provider; CompanyBot.save() clears it when the provider changes.
+CUSTOM_MODEL_KEY = 'custom_model'
+
 # ── respond_to_user follow-up (base_response_handler) ───────────────────────
 # CompanyBot.other_params flag: every reply of this bot must end with respond_to_user (chips). A reply that
 # ends in text only then gets one follow-up call that asks for the chips. Set for /saathi-bot by
