@@ -63,9 +63,10 @@ from chatbot.constants.messages import (
 from chatbot.models import ChatSession, Mip, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import completion
+from chatbot.services.mip.common import created_day, format_day
 from chatbot.services.mip.creation import prepare_download
 from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
-from chatbot.services.mip.start_date import format_day, refusal_message, save_start_date
+from chatbot.services.mip.start_date import refusal_message, save_start_date
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -144,8 +145,7 @@ def _set_start_date(mip, arguments, call):
         no_usable_date=_flag(arguments.get(MIP_TOOL_ARG_NO_USABLE_DATE)), today=today,
     )
     if result.mip is None:
-        created_on = timezone.localtime(mip.created_at).date()
-        fields = {'mip_id': mip.pk, 'message': refusal_message(result.reason, created_on=created_on)}
+        fields = {'mip_id': mip.pk, 'message': refusal_message(result.reason, created_on=created_day(mip))}
         if result.attempts_left is not None:
             fields['attempts_left_before_creation_date_is_used'] = result.attempts_left
         return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, next=MIP_TOOL_NEXT_START_DATE_REFUSED, **fields), {})

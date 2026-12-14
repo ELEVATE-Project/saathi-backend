@@ -45,7 +45,7 @@ from chatbot.constants.messages import (
 from chatbot.models import Mip
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import check_in_engine
-from chatbot.services.mip.start_date import format_day, parse_start_date
+from chatbot.services.mip.common import created_day, format_day, locked_mip, parse_iso_date
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -79,26 +79,13 @@ class StepsResult(NamedTuple):
     total: int = 0               # steps in the plan
 
 
-def _locked_mip(mip_id):
-    # mip.details is not joined here: it loads after the lock, in its own query. A joined row is read as it
-    # was when this query started, so a change committed while it waited for the lock would be missed.
-    return (Mip.objects.select_for_update(of=('self',))
-            .select_related('chat_session', 'next_check_in_rule')
-            .get(pk=mip_id))
-
-
-def _created_on(mip):
-    """The day the MIP was made, in the server's time zone (no completion date can be earlier)."""
-    return timezone.localtime(mip.created_at).date()
-
-
 def _refusal(reason, mip, action, **fields):
     """A refused change: logged, with the English reply for the bot."""
     logger.info('[mip] %s for MIP %s refused: %s', action, mip.pk, reason)
     message = _REFUSAL_MESSAGES[reason].format(
         end_date=format_day(mip.end_date) if mip.end_date else '',
         start_date=format_day(mip.start_date) if mip.start_date else '',
-        created_on=format_day(_created_on(mip)), **fields)
+        created_on=format_day(created_day(mip)), **fields)
     return reason, message
 
 
@@ -106,7 +93,7 @@ def claim_completion(mip_id, *, withdraw=False, today=None):
     """Record that the user said the MIP is complete (or, with `withdraw`, that it isn't after all)."""
     today = today or timezone.localdate()
     with transaction.atomic():
-        mip = _locked_mip(mip_id)
+        mip = locked_mip(mip_id)
         if mip.end_date:
             return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'completion claim'))
         if withdraw:
@@ -133,7 +120,7 @@ def complete_mip(mip_id, *, end_date=None, end_date_unknown=False, today=None, r
     now = timezone.now()
     today = today or timezone.localdate()
     with transaction.atomic():
-        mip = _locked_mip(mip_id)
+        mip = locked_mip(mip_id)
         if require_claim and mip.end_date is None and mip.completion_reported_on is None:
             return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_NOT_CLAIMED, mip, 'completion'))
         day, refusal = _check_end_date(mip, end_date, end_date_unknown, today)
@@ -165,12 +152,12 @@ def _check_end_date(mip, end_date, end_date_unknown, today):
     if end_date_unknown:
         day = max(mip.completion_reported_on or today, mip.start_date)
     else:
-        day = parse_start_date(end_date)   # any ISO date
+        day = parse_iso_date(end_date)
         if day is None:
             return None, _refusal(MIP_COMPLETION_REFUSED_INVALID, mip, action)
     if day > today:
         return None, _refusal(MIP_COMPLETION_REFUSED_FUTURE, mip, action)
-    if day < _created_on(mip):
+    if day < created_day(mip):
         return None, _refusal(MIP_COMPLETION_REFUSED_BEFORE_CREATION, mip, action)
     if day < mip.start_date:
         return None, _refusal(MIP_COMPLETION_REFUSED_BEFORE_START, mip, action)
@@ -183,7 +170,7 @@ def close_mip(mip_id, *, challenges, today=None):
     today = today or timezone.localdate()
     notes = str(challenges or '').strip()
     with transaction.atomic():
-        mip = _locked_mip(mip_id)
+        mip = locked_mip(mip_id)
         if mip.end_date:
             return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'close'))
         if mip.status == MipStatus.CLOSED:
@@ -207,7 +194,7 @@ def close_mip(mip_id, *, challenges, today=None):
 def update_steps(mip_id, *, step_numbers, done):
     """Mark action steps (1-based `step_numbers`) done or not done; only their status changes."""
     with transaction.atomic():
-        mip = _locked_mip(mip_id)
+        mip = locked_mip(mip_id)
         if mip.end_date:
             return StepsResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'step update'))
         details = mip.details

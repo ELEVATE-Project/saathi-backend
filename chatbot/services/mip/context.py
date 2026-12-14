@@ -21,7 +21,7 @@ from chatbot.constants.constants import (
 from chatbot.models import Mip
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip.check_in_messages import _STATUS_TEXT, _details, _relative, previous_check_ins
-from chatbot.services.mip.start_date import format_day
+from chatbot.services.mip.common import created_day, format_day
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -55,7 +55,7 @@ def mip_context_block(session_id, *, today=None):
 
 def _mip_lines(mip, today):
     details = _details(mip)
-    created = timezone.localtime(mip.created_at).date()
+    created = created_day(mip)
     lines = ['', f'- mip_id: {mip.pk}',
              f'- title: {mip.title}',
              f'- status: {_STATUS_TEXT.get(mip.status, mip.status)}',

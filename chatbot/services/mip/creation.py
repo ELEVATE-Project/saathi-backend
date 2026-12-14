@@ -64,7 +64,7 @@ from chatbot.constants.constants import (
 from chatbot.models import ChatSession, Mip, MipDetails, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import check_in_engine
-from chatbot.services.mip.start_date import format_day
+from chatbot.services.mip.common import format_day
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -437,7 +437,7 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
         if not is_session_owner(locked, profile):
             logger.warning('[mip] profile %s does not own chat %s; MIP not updated', profile_id, chat_session.session)
             return None
-        # details loads after the lock, so a step update committed while this waited is seen (see _locked_mip).
+        # details loads after the lock, so a step update committed while this waited is seen (see common.locked_mip).
         mip = (Mip.objects.select_for_update(of=('self',))
                .select_related('next_check_in_rule')
                .filter(chat_session_id=chat_session.pk)

@@ -61,6 +61,7 @@ from chatbot.llm_models.llm_gateway import (
 from chatbot.models import CompanyBot, CompanyChat, MipStory
 from chatbot.models.enums import MipCheckInTrigger, MipStatus, MipStoryStatus
 from chatbot.services.mip.check_in_engine import check_in_rows
+from chatbot.services.mip.common import created_day, format_day
 from chatbot.services.mip.creation import render_rule_message, rule_chips
 from chatbot.utils.chat_utils import format_message_as_per_openai_format
 from chatbot.utils.usage_utils import track_session_usage
@@ -154,7 +155,7 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
                        made_report_before):
     """The writer bot's user message (sections named in its prompt)."""
     details = _details(mip)
-    lines = [f'TODAY: {_day(today)} ({today.strftime("%A")})', '', 'CHECK-IN',
+    lines = [f'TODAY: {format_day(today)} ({today.strftime("%A")})', '', 'CHECK-IN',
              f'- code: {rule.code}',
              f'- purpose: {rule.name}',
              f'- reference wording: {reference}',
@@ -163,29 +164,30 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
              '', 'MIP',
              f'- title: {mip.title}',
              f'- status: {_STATUS_TEXT.get(mip.status, mip.status)}']
-    created = timezone.localtime(mip.created_at).date()
-    lines.append(f'- plan made on: {_day(created)} ({_relative(created, today)})')
+    created = created_day(mip)
+    lines.append(f'- plan made on: {format_day(created)} ({_relative(created, today)})')
     if details is not None:
         lines.append(f'- duration: {details.duration_days} days')
     if mip.start_date:
-        lines.append(f'- start date: {_day(mip.start_date)} ({_relative(mip.start_date, today)})')
+        lines.append(f'- start date: {format_day(mip.start_date)} ({_relative(mip.start_date, today)})')
         plan_day = (today - mip.start_date).days + 1
         if details is not None and 1 <= plan_day <= details.duration_days:
             lines.append(f'- today is day {plan_day} of {details.duration_days} of the plan')
     else:
         lines.append('- start date: not given yet')
     if mip.planned_end_date:
-        lines.append(f'- planned end date: {_day(mip.planned_end_date)} ({_relative(mip.planned_end_date, today)})')
+        lines.append(f'- planned end date: {format_day(mip.planned_end_date)} '
+                     f'({_relative(mip.planned_end_date, today)})')
     reported = mip.completion_reported_on
     if reported:
-        lines.append(f'- said it was complete on: {_day(reported)} ({_relative(reported, today)})')
+        lines.append(f'- said it was complete on: {format_day(reported)} ({_relative(reported, today)})')
     if mip.end_date:
-        lines.append(f'- completed on: {_day(mip.end_date)}')
+        lines.append(f'- completed on: {format_day(mip.end_date)}')
     lines += _step_lines(details)
     lines.append(f'- has made a celebratory report for another MIP before: {"yes" if made_report_before else "no"}')
 
     lines += ['', 'PREVIOUS CHECK-INS (newest first)']
-    lines += [f'- {_day(p.on)}: "{p.text}"' for p in previous] or ['(none)']
+    lines += [f'- {format_day(p.on)}: "{p.text}"' for p in previous] or ['(none)']
     lines += ['', 'RECENT CONVERSATION (oldest first)']
     lines += [f'{speaker}: {text}' for speaker, text in conversation] or ['(none)']
     return '\n'.join(lines)
@@ -316,10 +318,6 @@ def _step_lines(details):
         week = step.get(MIP_STEP_WEEK)
         lines.append(f'  {number}. [{mark}] {action}' + (f' ({week})' if week else ''))
     return lines
-
-
-def _day(value):
-    return f'{value.day} {value.strftime("%B %Y")}'
 
 
 def _relative(value, today):
