@@ -20,8 +20,6 @@ checks the change, saves once with its history reason and works out the next che
   no check-ins at all. An earlier completion claim is cleared, so completing it later needs a new claim.
 - update_steps: marks action steps done or not done (MipDetails.action_steps[i].status); a step's text
   never changes here. Refused once the end date is given.
-Mip.pending_confirmation is no longer written (completion used to wait for a "yes"): complete_mip, close_mip
-and a withdrawn claim still clear a value an older row may hold.
 """
 import logging
 from typing import NamedTuple
@@ -112,10 +110,9 @@ def claim_completion(mip_id, *, withdraw=False, today=None):
         if mip.end_date:
             return CompletionResult(None, *_refusal(MIP_COMPLETION_REFUSED_COMPLETED, mip, 'completion claim'))
         if withdraw:
-            if mip.completion_reported_on is None and mip.pending_confirmation is None:
+            if mip.completion_reported_on is None:
                 return CompletionResult(mip)
             mip.completion_reported_on, history_reason = None, MIP_HISTORY_REASON_COMPLETION_WITHDRAWN
-            mip.pending_confirmation = None   # clears a day an older row may still hold
         else:
             if mip.completion_reported_on is not None:
                 return CompletionResult(mip)   # the day the user first said it is kept
@@ -146,7 +143,6 @@ def complete_mip(mip_id, *, end_date=None, end_date_unknown=False, today=None, r
         mip.status = MipStatus.COMPLETED
         mip.status_changed_at = now
         mip.end_date = day
-        mip.pending_confirmation = None
         if mip.completion_reported_on is None:
             mip.completion_reported_on = today
         check_in_engine.update_next_check_in(mip, today=today)
@@ -200,7 +196,6 @@ def close_mip(mip_id, *, challenges, today=None):
         # Not complete after all: an earlier "it's complete" no longer counts, so a later completion is
         # claimed again and "don't remember" never reuses the old day (the old day stays in the history).
         mip.completion_reported_on = None
-        mip.pending_confirmation = None   # clears a day an older row may still hold
         check_in_engine.update_next_check_in(mip, today=today)
         mip._change_reason = MIP_HISTORY_REASON_CLOSED
         mip.save()

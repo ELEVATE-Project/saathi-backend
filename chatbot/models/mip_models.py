@@ -236,12 +236,6 @@ class Mip(models.Model):
         blank=True,
         help_text="The difficulties the user described when the MIP was closed without being completed.",
     )
-    pending_confirmation = models.JSONField(
-        null=True,
-        blank=True,
-        help_text="The completion day Saathi asked the user to confirm: {end_date, asked_at}. Saved only when the "
-                  "user's next message confirms it; cleared then, and when the MIP is closed or the claim withdrawn.",
-    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -385,14 +385,14 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
         ('MIP', {'fields': ('id', 'title', 'status', 'status_changed_at', 'company', 'user_id', 'profile_link',
                             'session_link', 'created_at', 'updated_at')}),
         ('Timeline', {'fields': ('start_date', 'start_date_invalid_attempts', 'planned_end_date',
-                                 'completion_reported_on', 'end_date', 'closure_notes', 'pending_confirmation')}),
+                                 'completion_reported_on', 'end_date', 'closure_notes')}),
         ('Check-ins', {'fields': ('next_check_in_rule', 'next_check_in_on', 'check_in_count', 'last_check_in_at',
                                   'is_tracking_declined', 'help_note_shown')}),
     )
-    # Locked for editors too: identity, links, timestamps (status_changed_at follows status) and the question
-    # waiting for the user's confirmation (only the bot's tools write it). Viewers see every field read-only.
+    # Locked for editors too: identity, links and timestamps (status_changed_at follows status).
+    # Viewers see every field read-only.
     readonly_fields = ('id', 'status_changed_at', 'company', 'user_id', 'profile_link', 'session_link', 'created_at',
-                       'updated_at', 'pending_confirmation')
+                       'updated_at')
     inlines = (MipDetailsInline, MipStoryInline)
 
     export_filename = MIP_ADMIN_EXPORT_FILENAME

@@ -262,8 +262,8 @@ MIP_TOOL_NEXT_START_DATE_REFUSED = (
 MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Nothing was saved."
 MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION = (
     "Reply with the acknowledgement as it is, in the chat's language. The user has said this MIP is complete: "
-    'if they already gave the day they completed it, call complete_mip with that day now (its result gives the '
-    'confirmation question to ask). Otherwise, without congratulating them again, ask on which day they completed '
+    'if they already gave the day they completed it, call complete_mip with that day now (it saves it, never ask '
+    'them to confirm it). Otherwise, without congratulating them again, ask on which day they completed '
     'it, with the completion question wording in the prompt and one example day that fits this chat; no chips '
     '(quick_reply_chips []).'
 )
