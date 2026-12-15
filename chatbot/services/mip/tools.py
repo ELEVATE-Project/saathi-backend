@@ -3,9 +3,13 @@ The Saathi bot's MIP tools (BE-07), run by the tool loop in
 chatbot/services/response_handlers/base_response_handler.py. Their schemas are in
 chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
 
-- set_mip_start_date {mip_id, start_date | start_date_unknown | no_usable_date}: saves, changes or
+- set_mip_start_date {mip_id, start_date | start_date_unknown | no_usable_date | change_choice}: saves or
   defaults the start date (start_date.save_start_date). The result gives the model a ready
   acknowledgement built from the MIP title and the saved date, so the reply states exactly what was saved.
+  Once a start date is saved it is never changed directly: an unusable date keeps it; a new date asks
+  "Keep it" / "Change it" first; change_choice "change" asks for the new date and marks that bot message
+  (extra_content.start_date_new_date_asked); only a date given in reply to it, while it is still the chat's
+  latest bot message, is saved.
 - claim_mip_completion {mip_id, withdraw?}: the user said the MIP is complete (or not, after all);
   completion.claim_completion. The result says whether the start date is still needed.
 - complete_mip {mip_id, end_date | end_date_unknown}: saves the completion date in one step, with no
@@ -39,34 +43,43 @@ from typing import NamedTuple
 from django.utils import timezone
 
 from chatbot.constants.constants import (
-    LOGGER_NAME, MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY, MIP_ACTION_LABEL_KEY, MIP_ACTION_LABEL_NEW_CHAT,
+    BOT_SENDER_PROFILE_ID, EXTRA_CONTENT_KEY, LOGGER_NAME, MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY,
+    MIP_ACTION_LABEL_KEY, MIP_ACTION_LABEL_NEW_CHAT,
     MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CARRY_MAX_CHARS, MIP_ON_LIMIT_MESSAGE,
-    MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE, MIP_TOOL_ARG_END_DATE_UNKNOWN,
+    MIP_START_DATE_CHOICE_CHANGE, MIP_START_DATE_CHOICE_KEEP, MIP_START_DATE_NEW_DATE_ASKED_KEY,
+    MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_CHANGE_CHOICE, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE,
+    MIP_TOOL_ARG_END_DATE_UNKNOWN,
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
-    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY, MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT,
+    MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_START_DATE_REFUSED_ALREADY_SET, MIP_START_DATE_REFUSED_COMPLETED, MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY, MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT,
     MIP_TOOL_NAMES, MIP_TOOL_NEXT_CLAIM_ASK_END_DATE, MIP_TOOL_NEXT_CLAIM_ASK_START_DATE, MIP_TOOL_NEXT_CLAIM_FIRST,
     MIP_TOOL_NEXT_CLAIM_WITHDRAWN, MIP_TOOL_NEXT_CLOSED, MIP_TOOL_NEXT_COMPLETED,
     MIP_TOOL_NEXT_NEEDS_FRESH_REPLY, MIP_TOOL_NEXT_NEW_CHAT_BUTTON,
     MIP_TOOL_NEXT_NEW_CHAT_MESSAGE, MIP_TOOL_NEXT_NOT_SAVED,
-    MIP_TOOL_NEXT_REFUSED, MIP_TOOL_NEXT_START_DATE_REFUSED, MIP_TOOL_NEXT_START_DATE_SAVED,
+    MIP_TOOL_NEXT_REFUSED, MIP_TOOL_NEXT_START_DATE_ASK_NEW, MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE,
+    MIP_TOOL_NEXT_START_DATE_KEPT, MIP_TOOL_NEXT_START_DATE_NONE_SAVED,
+    MIP_TOOL_NEXT_START_DATE_REFUSED, MIP_TOOL_NEXT_START_DATE_SAVED,
     MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION, MIP_TOOL_NEXT_STEPS_SAVED,
-    MIP_TOOL_RESULT_ERROR, MIP_TOOL_RESULT_REFUSED, MIP_TOOL_RESULT_SAVED, MIP_TOOL_SET_START_DATE,
+    MIP_TOOL_RESULT_ASK_NEW_DATE, MIP_TOOL_RESULT_CONFIRM_CHANGE, MIP_TOOL_RESULT_ERROR, MIP_TOOL_RESULT_KEPT,
+    MIP_TOOL_RESULT_REFUSED, MIP_TOOL_RESULT_SAVED, MIP_TOOL_SET_START_DATE,
     MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_UPDATE_PROGRESS,
 )
 from chatbot.constants.messages import (
-    MIP_MSG_START_DATE_CHANGED, MIP_MSG_START_DATE_DEFAULTED, MIP_MSG_START_DATE_SET,
-    MIP_MSG_START_DATE_SET_BEFORE_COMPLETION, MIP_MSG_START_DATE_SET_PAST, MIP_MSG_START_DATE_UNKNOWN,
+    MIP_MSG_START_DATE_ASK_NEW, MIP_MSG_START_DATE_CHANGED, MIP_MSG_START_DATE_CONFIRM_CHANGE,
+    MIP_MSG_START_DATE_DEFAULTED, MIP_MSG_START_DATE_DEFAULTED_TODAY, MIP_MSG_START_DATE_KEEP_EXISTING,
+    MIP_MSG_START_DATE_KEPT, MIP_MSG_START_DATE_UPDATE_FAILED, MIP_MSG_START_DATE_SET,
+    MIP_MSG_START_DATE_SET_BEFORE_COMPLETION, MIP_MSG_START_DATE_SET_PAST,
+    MIP_MSG_START_DATE_UNKNOWN,
     MIP_MSG_COMPLETED, MIP_MSG_COMPLETED_REPORTED_DAY, MIP_MSG_TOOL_FAILED, MIP_MSG_TOOL_NEEDS_USER_REPLY,
     MIP_MSG_TOOL_NO_MIP, MIP_MSG_TOOL_NOT_ALLOWED,
 )
-from chatbot.models import ChatSession, Mip, Profile
+from chatbot.models import ChatSession, CompanyChat, Mip, Profile
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip import completion
-from chatbot.services.mip.common import created_day, format_day
+from chatbot.services.mip.common import created_day, format_day, parse_iso_date
 from chatbot.services.mip.creation import prepare_download
 from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
-from chatbot.services.mip.start_date import refusal_message, save_start_date
+from chatbot.services.mip.start_date import check_start_date, refusal_message, save_start_date
 from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -140,11 +153,40 @@ def _set_start_date(mip, arguments, call):
     session_id, today = call.session_id, call.today
     status_before = mip.status
     unknown = _flag(arguments.get(MIP_TOOL_ARG_START_DATE_UNKNOWN))
-    result = save_start_date(
-        mip.pk, start_date=arguments.get(MIP_TOOL_ARG_START_DATE), start_date_unknown=unknown,
-        no_usable_date=_flag(arguments.get(MIP_TOOL_ARG_NO_USABLE_DATE)), today=today,
-    )
+    no_usable_date = _flag(arguments.get(MIP_TOOL_ARG_NO_USABLE_DATE))
+    choice = _choice(arguments.get(MIP_TOOL_ARG_CHANGE_CHOICE))
+    if mip.start_date is not None and mip.status != MipStatus.COMPLETED:
+        gated = _saved_start_date_gate(mip, arguments, call, choice=choice, unknown=unknown,
+                                       no_usable_date=no_usable_date)
+        if gated is not None:
+            return gated
+    elif mip.start_date is None and choice:
+        # Nothing to keep or change; don't let it count as an unusable reply.
+        return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk,
+                                     next=MIP_TOOL_NEXT_START_DATE_NONE_SAVED), {})
+    try:
+        # A saved date is replaced only when the gate let it through ("Change it", then this date). Checked again
+        # under the row lock, so a date saved meanwhile by another message is never overwritten.
+        result = save_start_date(
+            mip.pk, start_date=arguments.get(MIP_TOOL_ARG_START_DATE), start_date_unknown=unknown,
+            no_usable_date=no_usable_date, today=today, allow_change=mip.start_date is not None,
+        )
+    except Exception:
+        if mip.start_date is None:
+            raise   # the first date: execute_mip_tool reports the general failure
+        # A confirmed change failed: the transaction rolled back, so the old date is still saved. The question
+        # stays open, so trying the same date again saves it.
+        logger.exception('[mip] changing the start date of MIP %s failed (session %s)', mip.pk, session_id)
+        return _start_date_reply(MIP_TOOL_RESULT_ERROR, mip, MIP_MSG_START_DATE_UPDATE_FAILED,
+                                 MIP_TOOL_NEXT_START_DATE_KEPT, extra={MIP_START_DATE_NEW_DATE_ASKED_KEY: mip.pk})
     if result.mip is None:
+        if result.previous_start is not None and result.reason != MIP_START_DATE_REFUSED_COMPLETED:
+            # A start date was saved by another message while this one was read: the same answers as the gate.
+            if result.reason == MIP_START_DATE_REFUSED_ALREADY_SET:
+                return _start_date_reply(MIP_TOOL_RESULT_CONFIRM_CHANGE, mip, MIP_MSG_START_DATE_CONFIRM_CHANGE,
+                                         MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE, start=result.previous_start)
+            return _start_date_reply(MIP_TOOL_RESULT_REFUSED, mip, MIP_MSG_START_DATE_KEEP_EXISTING,
+                                     MIP_TOOL_NEXT_START_DATE_KEPT, start=result.previous_start)
         fields = {'mip_id': mip.pk, 'message': refusal_message(result.reason, created_on=created_day(mip))}
         if result.attempts_left is not None:
             fields['attempts_left_before_creation_date_is_used'] = result.attempts_left
@@ -159,18 +201,89 @@ def _set_start_date(mip, arguments, call):
         next=MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION if claimed else MIP_TOOL_NEXT_START_DATE_SAVED,
     )
     extra = mip_indicator_extra(session_id, mip_tag(saved.status)) if saved.status != status_before else {}
+    if result.previous_start is not None:
+        extra = {**extra, **_CHANGE_QUESTION_ENDED}
     return MipToolResult(text, extra)
+
+
+def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_date):
+    """
+    The reply for a MIP that already has a start date, or None when the new date may be saved now (the user chose
+    "Change it" and this is their reply to the question that asked for the date). Nothing is saved here.
+    """
+    start_date = None if no_usable_date else arguments.get(MIP_TOOL_ARG_START_DATE)
+    gave_date = bool(start_date) or unknown or no_usable_date
+    # A date given in reply to "What date ...?" is that answer, even if a choice was sent with it.
+    asked = (gave_date or not choice) and _new_date_asked(call.session_id, mip.pk)
+    if choice == MIP_START_DATE_CHOICE_KEEP and not asked:
+        return _start_date_reply(MIP_TOOL_RESULT_KEPT, mip, MIP_MSG_START_DATE_KEPT, MIP_TOOL_NEXT_START_DATE_KEPT)
+    if choice == MIP_START_DATE_CHOICE_CHANGE and not asked:
+        logger.info('[mip] MIP %s: user chose to change the start date; new date asked (session %s)', mip.pk,
+                    call.session_id)
+        text = _result(MIP_TOOL_RESULT_ASK_NEW_DATE, mip_id=mip.pk,
+                       message=MIP_MSG_START_DATE_ASK_NEW.format(title=mip.title),
+                       next=MIP_TOOL_NEXT_START_DATE_ASK_NEW)
+        return MipToolResult(text, {MIP_START_DATE_NEW_DATE_ASKED_KEY: mip.pk})
+    created_on = created_day(mip)
+    if check_start_date(status=mip.status, start_date=start_date, start_date_unknown=unknown and not no_usable_date,
+                        created_on=created_on):
+        # Unreadable, not a real date, or before the creation day: the saved date stays, nothing is counted.
+        logger.info('[mip] start date %r for MIP %s refused; saved start date %s kept', start_date, mip.pk,
+                    mip.start_date)
+        return _start_date_reply(MIP_TOOL_RESULT_REFUSED, mip, MIP_MSG_START_DATE_KEEP_EXISTING,
+                                 MIP_TOOL_NEXT_START_DATE_KEPT)
+    new_start = created_on if unknown else parse_iso_date(start_date)
+    if new_start == mip.start_date:
+        return _start_date_reply(MIP_TOOL_RESULT_KEPT, mip, MIP_MSG_START_DATE_KEPT, MIP_TOOL_NEXT_START_DATE_KEPT)
+    if asked:
+        return None
+    logger.info('[mip] MIP %s: new start date %s not saved; asked whether to change %s', mip.pk, new_start,
+                mip.start_date)
+    return _start_date_reply(MIP_TOOL_RESULT_CONFIRM_CHANGE, mip, MIP_MSG_START_DATE_CONFIRM_CHANGE,
+                             MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE)
+
+
+# extra of a reply that ends the "What date ...?" question: a later call in the same turn (the tool loop merges every
+# call's extra into the reply) can't leave the question open on a reply that kept the saved date.
+_CHANGE_QUESTION_ENDED = {MIP_START_DATE_NEW_DATE_ASKED_KEY: None}
+
+
+def _start_date_reply(result, mip, template, next_line, *, start=None, extra=None):
+    """A start-date reply that names the MIP and its saved start date (`start`, default mip.start_date); nothing
+    was saved. It ends the "What date ...?" question unless `extra` keeps it open."""
+    start = start or mip.start_date
+    return MipToolResult(_result(result, mip_id=mip.pk, start_date=start.isoformat(),
+                                 message=template.format(title=mip.title, start_date=format_day(start)),
+                                 next=next_line), _CHANGE_QUESTION_ENDED if extra is None else extra)
+
+
+def _choice(value):
+    """The user's choice ("keep" / "change"), also when the chip text came through ("Keep it"); else ''."""
+    words = str(value or '').strip().lower().split()
+    first = words[0] if words else ''
+    return first if first in (MIP_START_DATE_CHOICE_KEEP, MIP_START_DATE_CHOICE_CHANGE) else ''
+
+
+def _new_date_asked(session_id, mip_id):
+    """True when the chat's latest bot message asked for this MIP's new start date (change_choice "change").
+    Any later bot message (another reply, a check-in) ends that question."""
+    asked = (CompanyChat.objects.filter(session=session_id, sender_id=BOT_SENDER_PROFILE_ID).order_by('-id')
+             .values_list(f'other_params__{EXTRA_CONTENT_KEY}__{MIP_START_DATE_NEW_DATE_ASKED_KEY}', flat=True)
+             .first())
+    return asked == mip_id
 
 
 def _acknowledgement(mip, result, unknown, today):
     """The sentence the bot relays once a start date is saved."""
-    if mip.completion_reported_on is not None and mip.end_date is None:
+    if result.previous_start is not None and result.previous_start != mip.start_date:
+        # A confirmed change (also when the completion date is asked next).
+        template = MIP_MSG_START_DATE_CHANGED
+    elif mip.completion_reported_on is not None and mip.end_date is None:
         # The user said it is complete: the completion date is asked next, so no check-in line.
         template = MIP_MSG_START_DATE_SET_BEFORE_COMPLETION
     elif result.defaulted:
-        template = MIP_MSG_START_DATE_DEFAULTED
-    elif result.previous_start is not None and result.previous_start != mip.start_date:
-        template = MIP_MSG_START_DATE_CHANGED
+        # The creation day is saved; say "today" only when the MIP was made today.
+        template = MIP_MSG_START_DATE_DEFAULTED_TODAY if mip.start_date == today else MIP_MSG_START_DATE_DEFAULTED
     elif unknown:
         template = MIP_MSG_START_DATE_UNKNOWN
     elif mip.start_date < today:

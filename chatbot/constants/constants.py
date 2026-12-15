@@ -30,6 +30,7 @@ CHAT_SESSION_OWNER_FIELDS = ('session', 'profile', 'user_id', 'company_bot')
 
 # ── chat messages ────────────────────────────────────────────────────────────
 INITIATED_BY_AI = 'AI'               # save_in_company_db(initiated_by=...) for a bot message
+BOT_SENDER_PROFILE_ID = 1            # CompanyChat.sender of every bot message (save_in_company_db)
 FINISH_REASON_STOP = 'stop'          # finish_reason of a complete bot message
 DEFAULT_LANGUAGE_CODE = 'en'         # chat language when none is known
 
@@ -195,6 +196,7 @@ MIP_RULE_PLACEHOLDER_END_DATE = 'end_date'
 MIP_START_DATE_REFUSED_COMPLETED = 'MIP_COMPLETED'               # the MIP is completed: the start date is final
 MIP_START_DATE_REFUSED_INVALID = 'INVALID_DATE'                  # no date, or not a real date
 MIP_START_DATE_REFUSED_BEFORE_CREATION = 'BEFORE_CREATION_DATE'  # earlier than the day the MIP was generated
+MIP_START_DATE_REFUSED_ALREADY_SET = 'START_DATE_ALREADY_SET'   # a saved date is replaced only after "Change it"
 # Replies with no usable start date (refused as INVALID or BEFORE_CREATION) while none is saved; at this
 # many, the creation date becomes the start date (scope 1.5.0, "two attempts").
 MIP_START_DATE_MAX_INVALID_ATTEMPTS = 2
@@ -242,10 +244,23 @@ MIP_TOOL_ARG_STEP_NUMBERS = 'step_numbers'              # update_mip_progress: 1
 MIP_TOOL_ARG_DONE = 'done'                              # update_mip_progress: true = done, false = not done
 MIP_TOOL_ARG_NEW_CHALLENGE = 'new_challenge'            # suggest_new_chat: the new request, first person
 MIP_TOOL_ARG_KNOWN_DETAILS = 'known_details'            # suggest_new_chat: details already given about it
+MIP_TOOL_ARG_CHANGE_CHOICE = 'change_choice'            # set_mip_start_date: keep or change a saved start date
+MIP_START_DATE_CHOICE_KEEP = 'keep'                     # the user chose "Keep it"
+MIP_START_DATE_CHOICE_CHANGE = 'change'                 # the user chose "Change it" (or said they want to change it)
+# Chips of the question asked when a new date is given while a start date is saved (written in English, translated).
+MIP_START_DATE_CHIP_KEEP = 'Keep it'
+MIP_START_DATE_CHIP_CHANGE = 'Change it'
+# extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
+# MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
+MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
 MIP_TOOL_RESULT_ERROR = 'error'
+# set_mip_start_date while a start date is saved: nothing is saved in these.
+MIP_TOOL_RESULT_CONFIRM_CHANGE = 'confirm_change'   # a new date was given: ask Keep it / Change it first
+MIP_TOOL_RESULT_KEPT = 'kept'                       # the saved start date stays
+MIP_TOOL_RESULT_ASK_NEW_DATE = 'ask_new_date'       # the user chose to change it: ask for the new date
 # The only MIP tools that may run in a turn holding retrieved text (KB chunks, web results), because they save
 # nothing. Every other MIP tool is refused there, so a tool added later is refused until it is listed here.
 MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT})
@@ -269,6 +284,25 @@ MIP_TOOL_NEXT_START_DATE_REFUSED = (
     'no chips (quick_reply_chips []).'
 )
 MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Nothing was saved."
+MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE = (
+    "Nothing was changed. Ask the user the message as it is, in the chat's language (keep the MIP title and the "
+    f'date exactly), then call respond_to_user with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", '
+    f'"{MIP_START_DATE_CHIP_CHANGE}"]. When they answer, call set_mip_start_date with change_choice '
+    f'"{MIP_START_DATE_CHOICE_KEEP}" or "{MIP_START_DATE_CHOICE_CHANGE}".'
+)
+MIP_TOOL_NEXT_START_DATE_KEPT = (
+    "The saved start date stays. Tell the user the message as it is, in the chat's language (keep the MIP title "
+    'and the date exactly). Do not ask for a start date again. No chips (quick_reply_chips []).'
+)
+MIP_TOOL_NEXT_START_DATE_ASK_NEW = (
+    "Nothing was changed yet. Ask the user the message as it is, in the chat's language (keep the MIP title "
+    'exactly), and call no other MIP tool in this turn. No chips (quick_reply_chips []). When they reply with a '
+    'date, call set_mip_start_date with it (the clear and guessed date rules apply).'
+)
+MIP_TOOL_NEXT_START_DATE_NONE_SAVED = (
+    'No start date is saved yet, so there is nothing to keep or change. Ask, in your own words, when they start; '
+    'no chips (quick_reply_chips []).'
+)
 MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION = (
     "Reply with the acknowledgement as it is, in the chat's language. The user has said this MIP is complete: "
     'if they already gave the day they completed it, call complete_mip with that day now (it saves it, never ask '

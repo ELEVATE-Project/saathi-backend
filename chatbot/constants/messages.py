@@ -49,11 +49,27 @@ MIP_MSG_START_DATE_SET = "Got it! Your {title} MIP starts {start_date}. I'll che
 MIP_MSG_START_DATE_SET_PAST = "Got it! Your {title} MIP started {start_date}. I'll check in with you from here."
 MIP_MSG_START_DATE_UNKNOWN = ("Got it! Your {title} MIP started {start_date}, the day it was made. "
                               "I'll check in with you from here.")
-MIP_MSG_START_DATE_CHANGED = ("Got it! The start date of your {title} MIP is now {start_date}. "
-                              "I'll check in with you from here.")
-MIP_MSG_START_DATE_DEFAULTED = ("I couldn't get a start date I can use, so your {title} MIP starts {start_date}, "
-                                "the day it was made. You can change it until the MIP is completed. "
-                                "I'll check in with you from here.")
+# A saved start date is changed only after the user chose "Change it" and then gave a valid date.
+MIP_MSG_START_DATE_CHANGED = "Updated! I’ve changed your **{title}** MIP start date to **{start_date}**."
+# While a start date is saved (given by the user or the creation-day default): an unusable date keeps it,
+MIP_MSG_START_DATE_KEEP_EXISTING = ("That date doesn’t look right. Let’s stick with your existing start date, "
+                                    "**{start_date}**, for **{title}**.")
+# a valid new date is not saved yet: the user is asked first (chips "Keep it" / "Change it"),
+MIP_MSG_START_DATE_CONFIRM_CHANGE = ("Your **{title}** MIP start date is already set to **{start_date}**. "
+                                     "Would you like to change it?")
+MIP_MSG_START_DATE_KEPT = "Okay! Your **{title}** MIP will continue with the start date **{start_date}**."
+MIP_MSG_START_DATE_ASK_NEW = "Sure! What date would you like to change your **{title}** MIP start date to?"
+# and a change that fails to save keeps the old date ({start_date}).
+MIP_MSG_START_DATE_UPDATE_FAILED = ("I couldn’t update your start date just now. Your existing start date is still "
+                                    "**{start_date}**. Please try again in a moment.")
+# After the last allowed unusable reply, the creation day is saved as the start date. The MIP was made today:
+MIP_MSG_START_DATE_DEFAULTED_TODAY = ("That didn't look like a real date, so I set the start date for **{title}** to "
+                                      "today (**{start_date}**). You can change it anytime before the MIP is "
+                                      "completed. I'll check in with you from here.")
+# The same, when the MIP was made on an earlier day (the user came back later): the creation day is named.
+MIP_MSG_START_DATE_DEFAULTED = ("That didn't look like a real date, so I set the start date for **{title}** to "
+                                "**{start_date}**, the day this MIP was created. You can change it anytime before "
+                                "the MIP is completed. I'll check in with you from here.")
 # The same, once the user has said the MIP is complete: the completion date is asked next, so no check-in line.
 MIP_MSG_START_DATE_SET_BEFORE_COMPLETION = 'Got it! Your {title} MIP started {start_date}.'
 # ── MIP completion, close and step progress: replies the bot relays when a change is refused

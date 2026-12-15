@@ -198,6 +198,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     step is always bold, also in updated lists and Options A/B/C (Haiku 5.5
     bolded it only sometimes). Compiled plan, tool args and download stay
     plain. Tools unchanged.
+37. Saved start date (CONTEXT, MIP Tracking; set_mip_start_date gets
+    change_choice "keep"/"change"): a saved start date is never changed
+    directly. A new date asks "Keep it" / "Change it"; "Change it" asks for
+    the date, and only that reply saves it. An unusable date keeps the saved
+    one. The backend enforces this and gives the replies.
 """
 
 import copy
@@ -952,8 +957,9 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 - **Not decided yet** ("I'll tell you later", "not sure yet"): call no tool. Say that's fine and that you'll ask again.
 - **After `set_mip_start_date`:**
   - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
-  - `result` "refused": tell the user the `message`, in their language, and ask again in your own words when they start. No chips.
-- The start date can be changed until the MIP is completed: when the user gives a new start date, call `set_mip_start_date` again (the same clear/guessed rules apply).
+  - `result` "refused": tell the user the `message`, in their language, and follow its `next` (it says whether to ask again). No chips.
+  - Any other `result`: tell the user the `message` as it is, in their language, and follow its `next`.
+- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Only the date in their reply to the question that asks for the new date is saved.
 - Never say a start date is saved unless `set_mip_start_date` returned `result` "saved" in this turn.
 
 **Editing the saved plan** (while the block says "the plan can still be edited"):
@@ -1194,7 +1200,7 @@ Never write the bot_message text as your plain-text reply — it belongs inside 
 - **Never call `respond_to_user` in the same turn as `download_file`.**
 
 ### `set_mip_start_date`
-Call it only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking: for a clear start date, a guessed date the user confirmed, `start_date_unknown` or `no_usable_date`. Never in the same turn as `download_file`. Reply only after its result has come back.
+Call it only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking: for a clear start date, a guessed date the user confirmed, `start_date_unknown` or `no_usable_date`, and with `change_choice` when a start date is already saved and the user chose to keep or change it. Never in the same turn as `download_file`. Reply only after its result has come back.
 
 ### `claim_mip_completion`, `complete_mip`, `close_mip`, `update_mip_progress`
 Only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Check-ins (Completion, Difficulties, Step progress). `claim_mip_completion` as soon as the user says the MIP is complete; `complete_mip` once the user has given the completion day, or said they don't remember it (it saves the day in one step); `close_mip` only when the user can't or won't complete it and has said what got in the way; `update_mip_progress` when they say a step is done or not done. Never in the same turn as `download_file`. Reply only after the result has come back, following its `next`. A `refused` result saying the turn used search results means nothing was saved: answer what they asked, then ask them to confirm in their next message.
@@ -1461,7 +1467,7 @@ TOOL_CONTEXT = {
             'type': 'function',
             'function': {
                 'name': 'set_mip_start_date',
-                'description': "Save or change the start date of this chat's MIP. Only when the prompt has a CURRENT MIP IN THIS CHAT block. Call it for a clear start date the user gave ('today', 'tomorrow', '12 Dec', 'next Monday'), for a guessed date only after the user confirmed it, with start_date_unknown when they already started but can't remember the day, or with no_usable_date when their reply to the start-date question has no day that can be worked out. Never for a date the user did not give or confirm. The result has the acknowledgement to send.",
+                'description': "Save or change the start date of this chat's MIP. Only when the prompt has a CURRENT MIP IN THIS CHAT block. Call it for a clear start date the user gave ('today', 'tomorrow', '12 Dec', 'next Monday'), for a guessed date only after the user confirmed it, with start_date_unknown when they already started but can't remember the day, or with no_usable_date when their reply to the start-date question has no day that can be worked out. Never for a date the user did not give or confirm. When a start date is already saved, a new date is not saved at once: the result asks whether to change it, and the user's choice is sent with change_choice. The result has the message to send.",
                 'parameters': {
                     'type': 'object',
                     'properties': {
@@ -1480,6 +1486,11 @@ TOOL_CONTEXT = {
                         'no_usable_date': {
                             'type': 'boolean',
                             'description': "True for any reply to the start-date question that gives no day that can be worked out: vague, impossible, or not a real answer (random letters, a number that isn't a date). Use it from the first such reply. Not for a question, another request, or when they only said they haven't decided yet.",
+                        },
+                        'change_choice': {
+                            'type': 'string',
+                            'enum': ['keep', 'change'],
+                            'description': "Only when a start date is already saved. 'keep' when the user chose to keep it (\"Keep it\"); 'change' when they chose to change it (\"Change it\") or said they want to change the start date. Send it without a date.",
                         },
                     },
                     'required': [
