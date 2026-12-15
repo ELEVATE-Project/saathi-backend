@@ -42,6 +42,8 @@ LLM_ROLE_SYSTEM = 'system'           # role of the system prompt
 EXTRA_CONTENT_KEY = 'extra_content'  # CompanyChat.other_params key that holds the extra_content
 QUICK_REPLY_CHIPS_KEY = 'quick_reply_chips'
 MIP_IDS_KEY = 'mip_ids'
+DOWNLOAD_KEY = 'download'            # the files of a download message: {pdf_url, docx_url, file_name}
+DOWNLOAD_FILE_NAME_KEY = 'file_name'  # name the browser saves the files as (without .pdf / .docx)
 MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP tag in the sidebar: {session, tag}
 MIP_INDICATOR_SESSION_KEY = 'session'
 MIP_INDICATOR_TAG_KEY = 'tag'  # one of the MIP_TAG_* values below, or None (no tag)
@@ -61,6 +63,13 @@ MIP_LATEST_STORY_STATUS_ANNOTATION = 'latest_mip_story_status'
 # CompanyBot.other_params key: a model name that overrides gateway_model.
 # It belongs to the bot's current provider; CompanyBot.save() clears it when the provider changes.
 CUSTOM_MODEL_KEY = 'custom_model'
+
+# ── First message of every chat sent to the model (chat_utils.get_guided_chat) ─
+# The user message put before the bot's intro, because providers expect a chat to start with the user.
+# The user never wrote it. CompanyBot.other_params can replace it, so the model doesn't take the user's own
+# first "hello" for a second greeting. Set for /saathi-bot by chatbot/scripts/bot_setup/saathi_bot.py.
+INTRO_USER_MESSAGE_PARAM = 'intro_user_message'
+DEFAULT_INTRO_USER_MESSAGE = 'Hello'
 
 # ── respond_to_user follow-up (base_response_handler) ───────────────────────
 # CompanyBot.other_params flag: every reply of this bot must end with respond_to_user (chips). A reply that
