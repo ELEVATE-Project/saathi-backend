@@ -209,6 +209,10 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     education question) with chips "Create a new plan" / "Ask a question".
     A message that also carries a challenge or question is routed by that.
     No MIP tool, no mention of other chats. Tools, settings, flow unchanged.
+39. Saved start date answer (CONTEXT, MIP Tracking; change_choice
+    description): the Keep it / Change it answer is always handled by calling
+    set_mip_start_date first; the new-date question comes from the tool, never
+    from the model. Tool parameters unchanged.
 """
 
 import copy
@@ -967,7 +971,7 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
   - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
   - `result` "refused": tell the user the `message`, in their language, and follow its `next` (it says whether to ask again). No chips.
   - Any other `result`: tell the user the `message` as it is, in their language, and follow its `next`.
-- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Only the date in their reply to the question that asks for the new date is saved.
+- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Their answer to that question (a tap on a chip or typed words) is handled only by calling `set_mip_start_date` with `change_choice`, before you reply. Never write the question that asks for the new date yourself: it comes from the tool's `message`. Only the date in their reply to the question that asks for the new date is saved.
 - Never say a start date is saved unless `set_mip_start_date` returned `result` "saved" in this turn.
 
 **Editing the saved plan** (while the block says "the plan can still be edited"):
@@ -1498,7 +1502,7 @@ TOOL_CONTEXT = {
                         'change_choice': {
                             'type': 'string',
                             'enum': ['keep', 'change'],
-                            'description': "Only when a start date is already saved. 'keep' when the user chose to keep it (\"Keep it\"); 'change' when they chose to change it (\"Change it\") or said they want to change the start date. Send it without a date.",
+                            'description': "Only when a start date is already saved. 'keep' when the user chose to keep it (\"Keep it\"); 'change' when they chose to change it (\"Change it\") or said they want to change the start date. Send it without a date. Call it as soon as they answer, before any reply: the question for the new date comes from the result.",
                         },
                     },
                     'required': [

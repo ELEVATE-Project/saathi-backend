@@ -296,8 +296,9 @@ MIP_TOOL_NEXT_NOT_SAVED = "Tell the user the message in the chat's language. Not
 MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE = (
     "Nothing was changed. Ask the user the message as it is, in the chat's language (keep the MIP title and the "
     f'date exactly), then call respond_to_user with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", '
-    f'"{MIP_START_DATE_CHIP_CHANGE}"]. When they answer, call set_mip_start_date with change_choice '
-    f'"{MIP_START_DATE_CHOICE_KEEP}" or "{MIP_START_DATE_CHOICE_CHANGE}".'
+    f'"{MIP_START_DATE_CHIP_CHANGE}"]. Their next message is the answer: call set_mip_start_date with '
+    f'change_choice "{MIP_START_DATE_CHOICE_KEEP}" or "{MIP_START_DATE_CHOICE_CHANGE}" before you reply, and '
+    'never write the question for the new date yourself.'
 )
 MIP_TOOL_NEXT_START_DATE_KEPT = (
     "The saved start date stays. Tell the user the message as it is, in the chat's language (keep the MIP title "
