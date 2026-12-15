@@ -269,6 +269,12 @@ MIP_CONTEXT_START_DATE_QUESTION_LINE = (
     f'it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
     'instead of the side-question closing. For "What date ...?" use no chips'
 )
+# Line in the MIP facts block (context.py) once a MIP has its end date: a request to change its dates is refused kindly,
+# without offering another plan nobody asked for.
+MIP_CONTEXT_COMPLETED_DATES_LINE = (
+    '- its start and completion dates are final: refuse a request to change them kindly, and do not offer another '
+    'plan unless the user asks for one'
+)
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
 # MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
 MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
