@@ -34,6 +34,15 @@ BOT_SENDER_PROFILE_ID = 1            # CompanyChat.sender of every bot message (
 FINISH_REASON_STOP = 'stop'          # finish_reason of a complete bot message
 DEFAULT_LANGUAGE_CODE = 'en'         # chat language when none is known
 
+# ── Chat title (celery_tasks/title_tasks.py) ─────────────────────────────────
+# The title bot writes 3–8 words. A much longer value is the model's raw reply copied into the
+# title, so it is not saved. Room left for Indic scripts, where vowel signs count as characters.
+SESSION_TITLE_MAX_CHARS = 150
+# Surrounding quote marks removed from a title ('""' becomes empty, '"Foo"' becomes Foo).
+SESSION_TITLE_QUOTE_CHARS = '"\'“”‘’'
+# A title with any of these is JSON or tool-call markup, not a title.
+SESSION_TITLE_REJECT_MARKERS = ('{', '}', '<', '>', 'generate_title')
+
 # ── LLM chat message roles ───────────────────────────────────────────────────
 LLM_ROLE_ASSISTANT = 'assistant'     # role of a bot turn in the messages sent to the LLM gateway
 LLM_ROLE_USER = 'user'               # role of a user turn

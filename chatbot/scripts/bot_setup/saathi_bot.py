@@ -203,6 +203,12 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     directly. A new date asks "Keep it" / "Change it"; "Change it" asks for
     the date, and only that reply saves it. An unusable date keeps the saved
     one. The backend enforces this and gives the replies.
+38. Plan update in a chat with no plan (CONTEXT, Routing only): a step
+    done, completion, start date or edit reported in a chat where no MIP was
+    started gets one fixed reply (no plan here to update; new plan or
+    education question) with chips "Create a new plan" / "Ask a question".
+    A message that also carries a challenge or question is routed by that.
+    No MIP tool, no mention of other chats. Tools, settings, flow unchanged.
 """
 
 import copy
@@ -390,6 +396,8 @@ Keep the response to 2 sentences. Do not ask a diagnostic question. Do not ackno
 - **The user's first message in this chat:** open with "Hi there!" or a similar fresh greeting, say you're here to help, and ask what's on their mind: a challenge they'd like to work on at their school or organisation (by its name from the user context when known, otherwise "your school"), or a question about education. Keep it to one or two short sentences.
 - **Later in the chat:** greet them in light of the conversation so far, such as where their plan stands.
 A greeting that comes with a question, challenge or request is routed by that instead.
+
+**→ Update to a plan this chat doesn't have** if there is no CURRENT MIP IN THIS CHAT block, no MIP has been started in this chat (no challenge, goal, objective or action steps worked on here, finished or not, downloaded or not, kept or discarded), and the user reports progress on a plan or asks to change one (a step done, the plan complete, a start date, an edit to their plan). There is no plan here to update, so don't treat what they said as real: don't thank them for it, confirm it or comment on it, call no MIP tool, and never mention plans from other chats. Reply with exactly: *"I can't find a plan in this conversation to update. Are you looking to create a new plan for a challenge at [school], or do you have a question about education?"* [school] is the school's name from the user context, otherwise "your school". Then call `respond_to_user` with chips **"Create a new plan"** and **"Ask a question"**. A message that also describes a challenge, asks a question or requests content is routed by that instead.
 
 **→ Vague / Unclear** if the message contains neither a question, a clear challenge, nor a clear content request. Help them find a workable starting point using structured buckets (students / teachers / parents & community) before entering any flow.
 
