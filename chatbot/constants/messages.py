@@ -30,6 +30,10 @@ MSG_MIP_PLAN_UPDATED = 'Your plan is updated and ready to download.'
 # Shown for a MipDetails.files / MipStory.files entry whose file was not rendered (yet).
 ADMIN_MSG_MIP_FILE_NOT_GENERATED = 'not generated'
 
+# ── MIP story (chatbot/models/mip_models.py MipStory) ───────────────────────
+# Error when a story is started or created (IN_PROGRESS / GENERATED) for a MIP that isn't COMPLETED.
+MSG_MIP_STORY_NEEDS_COMPLETED_MIP = 'A story can be created only for a completed MIP.'
+
 # ── MIP admin: check-in rule form (chatbot/admin/mip_admin.py) ──────────────
 ADMIN_MSG_MIP_RULE_SYNC_NOTE = (
     'Rules whose code is in chatbot/scripts/bot_setup/mip_check_in_rules.py are rewritten by the next '

@@ -14,12 +14,14 @@ a row to chatbot_historical<model>. Nothing here changes an existing table.
 Related models are referenced by string ('chatbot.Flow', ...) to avoid the
 import-order cycle in chatbot/models/__init__.py.
 """
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
+from chatbot.constants.messages import MSG_MIP_STORY_NEEDS_COMPLETED_MIP
 from chatbot.models.enums import (
     MipCheckInSchedule, MipCheckInTrigger, MipStatus, MipStoryProvider, MipStoryStatus,
 )
@@ -407,6 +409,22 @@ class MipStory(models.Model):
 
     def __str__(self):
         return f"Story of MIP {self.mip_id} ({self.status})"
+
+    def _check_mip_completed(self):
+        """A started or generated story needs a COMPLETED MIP (read from the DB). DECLINED rows are always allowed."""
+        if self.status in (MipStoryStatus.IN_PROGRESS, MipStoryStatus.GENERATED) and not \
+                Mip.objects.filter(pk=self.mip_id, status=MipStatus.COMPLETED).exists():
+            raise ValidationError(MSG_MIP_STORY_NEEDS_COMPLETED_MIP)
+
+    def clean(self):
+        # Admin forms call this, so an edit there shows the error on the form.
+        super().clean()
+        self._check_mip_completed()
+
+    def save(self, *args, **kwargs):
+        # save(), create() and get_or_create() come here; bulk_create and QuerySet.update skip this check.
+        self._check_mip_completed()
+        super().save(*args, **kwargs)
 
     class Meta:
         verbose_name = "MIP story"
