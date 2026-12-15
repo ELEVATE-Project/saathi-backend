@@ -186,6 +186,11 @@ class Mip(models.Model):
         default=0,
         help_text="Replies with no usable start date while none was saved; at 2 the creation date is used.",
     )
+    completion_invalid_attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Replies with no usable completion date while none was saved; at 2 the day the user said "
+                  "it was complete is used.",
+    )
     completion_reported_on = models.DateField(
         null=True,
         blank=True,

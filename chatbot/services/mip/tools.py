@@ -12,7 +12,7 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   latest bot message, is saved.
 - claim_mip_completion {mip_id, withdraw?}: the user said the MIP is complete (or not, after all);
   completion.claim_completion. The result says whether the start date is still needed.
-- complete_mip {mip_id, end_date | end_date_unknown}: saves the completion date in one step, with no
+- complete_mip {mip_id, end_date | end_date_unknown | no_usable_date}: saves the completion date in one step, with no
   confirmation question: the day the user gave, or (they don't remember it) the day they said it was complete;
   completion.complete_mip, which needs their completion claim first. The result carries the congratulation the
   bot relays. The tag becomes Completed.
@@ -319,8 +319,9 @@ def _complete(mip, arguments, call):
     """Save the completion date in one step: the day the user gave, or the day they said it was complete."""
     status_before = mip.status
     unknown = _flag(arguments.get(MIP_TOOL_ARG_END_DATE_UNKNOWN))
+    no_usable_date = _flag(arguments.get(MIP_TOOL_ARG_NO_USABLE_DATE))
     result = completion.complete_mip(mip.pk, end_date=arguments.get(MIP_TOOL_ARG_END_DATE), end_date_unknown=unknown,
-                                     today=call.today, require_claim=True)
+                                     no_usable_date=no_usable_date, today=call.today, require_claim=True)
     if result.mip is None:
         if result.reason == MIP_COMPLETION_REFUSED_NOT_CLAIMED:
             return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, message=result.message,
@@ -328,11 +329,12 @@ def _complete(mip, arguments, call):
         return _refused(mip, result)
     saved = result.mip
     end_date_text = format_day(saved.end_date)
-    template = MIP_MSG_COMPLETED_REPORTED_DAY if unknown else MIP_MSG_COMPLETED
+    reported_day = (unknown and not no_usable_date) or result.defaulted
+    template = MIP_MSG_COMPLETED_REPORTED_DAY if reported_day else MIP_MSG_COMPLETED
     logger.info('[mip] MIP %s completed on %s%s (session %s)', mip.pk, saved.end_date,
-                ', the day the user said it was complete' if unknown else '', call.session_id)
+                ', the day the user said it was complete' if reported_day else '', call.session_id)
     text = _result(MIP_TOOL_RESULT_SAVED, mip_id=saved.pk, title=saved.title, end_date=saved.end_date.isoformat(),
-                   end_date_text=end_date_text, defaulted_to_reported_day=unknown,
+                   end_date_text=end_date_text, defaulted_to_reported_day=reported_day,
                    congratulation=template.format(title=saved.title, end_date=end_date_text),
                    next=MIP_TOOL_NEXT_COMPLETED)
     return MipToolResult(text, _tag_extra(call.session_id, status_before, saved.status))

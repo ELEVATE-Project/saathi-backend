@@ -213,6 +213,10 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     description): the Keep it / Change it answer is always handled by calling
     set_mip_start_date first; the new-date question comes from the tool, never
     from the model. Tool parameters unchanged.
+40. Completion date replies (CONTEXT, MIP Tracking; complete_mip description,
+    new no_usable_date parameter): a reply with no usable day, or a day the
+    backend refuses, is passed to complete_mip and counted; after two, the day
+    the user said it was complete is saved and the result tells them.
 """
 
 import copy
@@ -1003,7 +1007,8 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. When a re
 - When you ask the completion date, use the product's wording: *"That's great to hear! Congratulations on completing your [title] MIP. When did you complete it? An approximate date is fine, like [example day]."* Keep these sentences and change only what this chat needs: the opening may briefly echo what they said in this message (such as the last step they finished), crediting their effort only, nothing about its results or impact; add nothing from earlier in the chat. If you already congratulated them on completing it in this chat (for example before asking the start date), don't congratulate again: ask only "When did you complete it? An approximate date is fine, like [example day]." [title] is the block's title as it is, and MIP, not plan. No chips.
 - **[example day]** is one day written as day and month (no year, no weekday) that fits this chat: if the user hinted when they finished ("last week", "end of last month"), a day in that span; otherwise a recent day between the block's start date and today, such as the planned end date when it has already passed. Never after today, never before the start date, and never a date copied from this prompt.
 - If they already gave a day (with their news or later), don't ask for it again: call `complete_mip` with that day in the same turn; it saves the day (see below).
-- Read the day as for the start date (day before month; work it out from "today" in the block). An approximate answer is fine: a reply that names a day ("around [day month]") is that day. For a span with no day ("last week", "sometime in October"), ask once which day it was (an approximate day is fine); never pick a day for them. The day can't be after today, before the block's "made on" day, or before the start date.
+- Read the day as for the start date (day before month; work it out from "today" in the block). An approximate answer is fine: a reply that names a day ("around [day month]") is that day. For a span with no day ("last week", "sometime in October"), ask once which day it was (an approximate day is fine); never pick a day for them. A day after today, before the block's "made on" day, or before the start date is passed as given: Saathi refuses it (see No usable date below).
+- **No usable date:** any reply to the completion-date question that gives no day that can be worked out: impossible ("31 February"), or not a real answer (random letters, a number that isn't a date), or a span with no day that they were already asked about once. Call `complete_mip` with `no_usable_date: true` from the first such reply, every time: Saathi counts them (a refused day counts too) and after two saves the day they said it was complete, and its result's `congratulation` tells them that date. A question, another request, "I'll tell you later" or "not now" is not such a reply.
 - A date on its own is a completion date only when it answers the completion-date question (the block says "said it was complete on …; completion date not given yet"). A date given to another question (a start date, a progress check-in) never starts a completion: call no completion tool for it, and if it's unclear what the date is about, ask.
 - **The day is saved in one step:** once you have the day they gave, call `complete_mip` with it: it saves the day. Never ask them to confirm a day they gave.
 - **Can't remember the day** ("I don't remember", "I'm not sure when"): call `complete_mip` with `end_date_unknown: true`. It saves the block's "said it was complete on" day, the day they told you it was done; its result's `congratulation` tells them that date. Don't ask them to confirm it.
@@ -1215,7 +1220,7 @@ Never write the bot_message text as your plain-text reply — it belongs inside 
 Call it only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Tracking: for a clear start date, a guessed date the user confirmed, `start_date_unknown` or `no_usable_date`, and with `change_choice` when a start date is already saved and the user chose to keep or change it. Never in the same turn as `download_file`. Reply only after its result has come back.
 
 ### `claim_mip_completion`, `complete_mip`, `close_mip`, `update_mip_progress`
-Only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Check-ins (Completion, Difficulties, Step progress). `claim_mip_completion` as soon as the user says the MIP is complete; `complete_mip` once the user has given the completion day, or said they don't remember it (it saves the day in one step); `close_mip` only when the user can't or won't complete it and has said what got in the way; `update_mip_progress` when they say a step is done or not done. Never in the same turn as `download_file`. Reply only after the result has come back, following its `next`. A `refused` result saying the turn used search results means nothing was saved: answer what they asked, then ask them to confirm in their next message.
+Only when this chat has a CURRENT MIP IN THIS CHAT block, with that block's `mip_id`, as described under MIP Check-ins (Completion, Difficulties, Step progress). `claim_mip_completion` as soon as the user says the MIP is complete; `complete_mip` once the user has given the completion day, said they don't remember it, or replied with no usable day (`no_usable_date`) (it saves the day in one step); `close_mip` only when the user can't or won't complete it and has said what got in the way; `update_mip_progress` when they say a step is done or not done. Never in the same turn as `download_file`. Reply only after the result has come back, following its `next`. A `refused` result saying the turn used search results means nothing was saved: answer what they asked, then ask them to confirm in their next message.
 
 ### `suggest_new_chat`
 Only when this chat has a CURRENT MIP IN THIS CHAT block and the user asks for a new challenge, a new plan or a different goal (see One MIP per chat). `new_challenge`: only what they want to work on now, in one short first-person sentence, without the details. `known_details`: only the facts they already gave about that new challenge (who is affected, what is happening, what was tried), written in the first person; leave it out when there are none, and never add details from this chat's MIP. Write both in English, like your replies: Saathi shows them in the user's language. Reply only after the result has come back, following its `next`.
@@ -1548,11 +1553,15 @@ TOOL_CONTEXT = {
                         },
                         'end_date': {
                             'type': 'string',
-                            'description': "The completion day the user gave, as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block: today or earlier, and not before the day the MIP was made or its start date. Leave it out with end_date_unknown.",
+                            'description': "The completion day the user gave, as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Pass any day they give as it is, even one after today or before the day the MIP was made or its start date: Saathi refuses it. Leave it out with end_date_unknown or no_usable_date.",
                         },
                         'end_date_unknown': {
                             'type': 'boolean',
                             'description': "True when the user can't remember the day: the day they said it was complete is used.",
+                        },
+                        'no_usable_date': {
+                            'type': 'boolean',
+                            'description': "True for any reply to the completion-date question that gives no day that can be worked out: impossible, or not a real answer (random letters, a number that isn't a date). Use it from the first such reply. Not for a question, another request, or when they only said they will tell the day later.",
                         },
                     },
                     'required': [

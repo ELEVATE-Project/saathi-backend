@@ -226,6 +226,11 @@ MIP_COMPLETION_REFUSED_UNKNOWN_STEP = 'UNKNOWN_STEP'            # a step number 
 MIP_HISTORY_REASON_COMPLETION_CLAIMED = 'user said MIP is complete'
 MIP_HISTORY_REASON_COMPLETION_WITHDRAWN = 'user said MIP is not complete yet'
 MIP_HISTORY_REASON_COMPLETED = 'MIP completed'
+# Replies with no usable completion date (unreadable, or refused as FUTURE, BEFORE_START or BEFORE_CREATION) once the
+# user said the MIP is complete; at this many, the day they said it was complete becomes the completion date.
+MIP_COMPLETION_MAX_INVALID_ATTEMPTS = 2
+MIP_HISTORY_REASON_COMPLETION_DATE_INVALID = 'no usable completion date given'                   # an attempt is counted
+MIP_HISTORY_REASON_COMPLETION_DATE_DEFAULTED = 'completion date defaulted to the day it was reported'   # after the last
 MIP_HISTORY_REASON_CLOSED = 'MIP closed, not completed'
 MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetails
 
