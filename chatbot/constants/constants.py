@@ -364,6 +364,28 @@ MIP_CHECK_IN_MESSAGE_CHARS = 500          # each chat message is cut to this len
 MIP_CHECK_IN_STEPS_LIMIT = 10             # action steps listed for the writer
 MIP_CHECK_IN_STEP_CHARS = 200             # each action step is cut to this length
 
+# ── Story context pushed to Mitra in the PUT (chatbot/services/mip/story_context.py) ──
+# The summary bot's tool and its four lists (chatbot/scripts/bot_setup/mip_summary_bot.py).
+MIP_STORY_SUMMARY_TOOL = 'submit_tracking_summary'
+MIP_STORY_SUMMARY_CALL_KIND = 'mip_story_summary'   # gateway metadata call_kind and usage log label
+MIP_STORY_SUMMARY_TIMEOUT_SECONDS = 30               # the user waits on the loader while the bot runs
+MIP_STORY_SUMMARY_ITEMS_LIMIT = 5                    # items kept per summary list (the bot's own contract)
+MIP_STORY_CONVERSATION_LIMIT = 300                   # newest chat messages the summary bot reads
+MIP_STORY_USER_MESSAGE_CHARS = 2000                  # the user's messages are cut to this length
+MIP_STORY_SAATHI_MESSAGE_CHARS = 500                 # Saathi's replies are cut to this length
+# Safety ceilings for the plan fields; far above real plans, they only stop a broken row from making a huge PUT.
+MIP_STORY_STEPS_LIMIT = 30
+MIP_STORY_INDICATORS_LIMIT = 20
+MIP_STORY_ITEM_CHARS = 500                           # each step text and success indicator
+MIP_STORY_TEXT_CHARS = 2000                          # goal and objective
+MIP_STORY_TITLE_CHARS = 255                          # Mip.title column length
+MIP_STORY_REMOVED = '[removed]'                      # stands in for an email address or phone number
+# Phone numbers differ in length by country, so no digit count is exact. A number with a "+" country prefix is always
+# one; without it, a run needs this many digits (Indian mobiles have 10, landlines with the STD code 10-11).
+MIP_STORY_PHONE_MIN_DIGITS = 7
+MIP_STORY_PHONE_ALWAYS_DIGITS = 10                   # from this many digits a run is a phone number, however it is grouped
+MIP_STORY_PHONE_MIN_DIGITS_WITH_PLUS = 5
+
 # ── MIP check-ins sent when a chat opens (chatbot/services/mip/due_check_ins.py, BE-05) ──
 # The chat-history API (GET /api/companychat/?session=) sends due check-ins only on its first page and
 # only when the chat's latest message is older than this: the frontend also calls that API 0.6 s after

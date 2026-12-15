@@ -20,6 +20,7 @@ History column. Superusers see every row; a moderator sees only their company's 
 (Mip.company), like the other admin screens, History pages included; any other staff user
 sees none.
 """
+import json
 import string
 
 from django import forms
@@ -313,6 +314,14 @@ class MipStoryDisplayMixin:
     def report_files(self, obj):
         return _file_links(obj.files)
 
+    @admin.display(description='Summary sent to Mitra')
+    def generated_summary_view(self, obj):
+        # The tracking_summary pushed in the PUT, as pretty JSON.
+        if not obj.generated_summary:
+            return None
+        return format_html('<pre class="mb-0">{}</pre>',
+                           json.dumps(obj.generated_summary, indent=2, ensure_ascii=False))
+
 
 # ── MIP page sections ────────────────────────────────────────────────────────
 class _MipSectionInline(ReadOnlyAdminMixin, admin.StackedInline):
@@ -336,11 +345,13 @@ class MipDetailsInline(MipDetailsDisplayMixin, _MipSectionInline):
 # Story fields: rendered for viewers; for editors (superusers) raw JSON boxes, each followed
 # by its rendered preview of the saved value.
 _STORY_VIEW_FIELDS = ('status', 'provider', 'external_session_id', 'language', 'captured_elements_view',
-                      'story_text', 'report_files', 'generated_at', 'created_at', 'updated_at')
+                      'story_text', 'report_files', 'generated_at', 'generated_summary_view', 'created_at',
+                      'updated_at')
 _STORY_EDIT_FIELDS = ('status', 'provider', 'external_session_id', 'language', 'captured_elements',
                       'captured_elements_preview', 'story_text', 'files', 'report_files', 'generated_at',
-                      'created_at', 'updated_at')
-_STORY_LOCKED_FIELDS = ('captured_elements_preview', 'report_files', 'created_at', 'updated_at')
+                      'generated_summary_view', 'created_at', 'updated_at')
+_STORY_LOCKED_FIELDS = ('captured_elements_preview', 'report_files', 'generated_summary_view', 'created_at',
+                        'updated_at')
 
 
 class MipStoryInline(EditFieldsMixin, SuperuserEditMixin, MipStoryDisplayMixin, _MipSectionInline):

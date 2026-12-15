@@ -395,6 +395,12 @@ class MipStory(models.Model):
         blank=True,
         help_text="When the final report arrived; the report is locked from here.",
     )
+    generated_summary = models.JSONField(
+        null=True,
+        blank=True,
+        help_text='The tracking_summary Saathi sent to the provider in the PUT '
+                  '({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.',
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

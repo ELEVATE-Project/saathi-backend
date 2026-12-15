@@ -1,5 +1,5 @@
 """
-Saathi's client for Mitra, which writes the celebratory report for a MIP (V2).
+Saathi's client for Mitra, which writes the celebratory report for a MIP.
 
 Every Mitra call goes through this module:
 - create_session(token, context, language, return_url): PUT the session API, returns Mitra's session id.
@@ -8,7 +8,7 @@ Every Mitra call goes through this module:
 - get_session(token, session): GET the session's progress, returns Mitra's JSON as is (the caller maps it).
 - build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
 
-`token` is the user's own login token (plan Q-A): it goes to Mitra as the x-auth-token header and as the
+`token` is the user's own login token: it goes to Mitra as the x-auth-token header and as the
 sso query parameter. It is never logged, and neither is the redirect URL that carries it. Hosts, paths,
 flow route and timeout come from the MITRA_* settings.
 
