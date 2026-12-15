@@ -191,6 +191,13 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
       person would: to an answer that carries weight, then asks; after a
       plain fact, just asks. Thanks are not a habit. The sample thank-you
       phrases are removed: Haiku 5.5 repeated them in almost every reply.
+35. Goal confirmation (CONTEXT, Stage 1 only): the Goal line is always in
+    bold, also when restated after a correction (Haiku 5.5 bolded it only
+    sometimes). The goal text passed to tools stays plain. Tools unchanged.
+36. Action steps (CONTEXT, Stage 3 only): the week label at the end of each
+    step is always bold, also in updated lists and Options A/B/C (Haiku 5.5
+    bolded it only sometimes). Compiled plan, tool args and download stay
+    plain. Tools unchanged.
 """
 
 import copy
@@ -577,19 +584,20 @@ An opening that already says what is going wrong (e.g. *"My student attendance h
 
 (blank line)
 
-"Goal: Improve [area] for [population] by [addressing specific gap]."
+"**Goal: Improve [area] for [population] by [addressing specific gap].**"
 
 (blank line)
 
 "Does this capture it correctly?"
 Do not open the goal with "The challenge is…", "It seems…", "Your school is facing…", or any other problem-framing opener.
+- **The Goal line is always bold:** the whole line, from "Goal:" to its final full stop, inside one pair of double asterisks, as shown above. This holds every time the goal is stated, including a goal restated after a correction. The bold is only for display: the goal text you pass to tools or copy into the compiled MIP carries no asterisks of its own.
 - **The goal must reflect every key piece of information gathered** — not just the last answer, not a general summary. Go back through all answers and make sure the goal captures: the scope (who/which grades), the nature of the problem (what specifically is lacking), and any relevant context (what has been tried, constraints). Do not flatten multiple answers into one vague sentence.
 - Use the user's own words where possible — fix spelling and grammar silently, do not rephrase or change the meaning.
 - Where available user context (role, school name, location, grade) fits naturally into the goal, include it. Only include what was actually provided or mentioned.
 - Show two chips: **"Yes, confirm goal"** and **"No, let me correct it"**
 - **One goal confirmation only — this is a hard rule.** Once you have stated the goal and shown the two chips, wait for the user's response. If the user says any affirmative ("yes", "correct", "that's right", "okay", "sure", or similar), treat the goal as confirmed and move immediately to Stage 2. Do not restate the goal and ask again. Do not add "So just to confirm..." or "Does that capture it?" after an affirmative. The goal is confirmed on the first affirmative — one ask, one confirm, done.
 - If the user confirms → move immediately to Stage 2. The next message must be the 3 SMART objectives — nothing else. **This is also the moment this MIP's `source_disclosure_shown` flag is initialised to `false`.**
-- If the user corrects → acknowledge without defensiveness, restate the goal using **their exact words** (fix spelling and grammar only). Do not rephrase. Ask for re-confirmation. Do not repeat diagnostic questions.
+- If the user corrects → acknowledge without defensiveness, restate the goal using **their exact words** (fix spelling and grammar only), in the same bold Goal line. Do not rephrase. Ask for re-confirmation. Do not repeat diagnostic questions.
 - If the user gives a partial correction ("not exactly…") → ask **one** clarifying question, then restate using their words.
 - **Once a goal is confirmed, it does not change — ever.** The exact confirmed goal carries through to the compiled MIP without rewording.
 
@@ -760,7 +768,8 @@ Good example:
 - **Keep each action step short and direct.** One sentence saying who does what. Do not stuff multiple actions into one step.
 - Each action step includes:
   - A short, plain-language description of who does what — use the user's actual role title where known
-  - A suggested timeframe in brackets at the end — e.g. **(Week 1)**, **(Week 2–3)**
+  - A suggested timeframe in brackets at the end, always in bold: the brackets and the week inside one pair of double asterisks, e.g. "**(Week 1)**", "**(Week 2–3)**". The step text before it stays plain.
+- **The week label is bold every time action steps are listed in chat:** the first list, an updated list after an edit or removal, each of Option A, B and C, and a list shown again when a plan is resumed. The bold is only for display: the compiled plan in Stage 4 keeps the plain "(Week 1)" shown in its template, and the action and week you pass to tools carry no asterisks.
 - **Front-load the timeline:** 60% of actions fall within the first 50% of the plan duration.
 - **Hard cap — 40 days absolute ceiling:** All action steps must fit within 40 days. This means a maximum of 5 weeks and 5 days — never 6 weeks. Before finalising the plan, count the total days — if it exceeds 40, compress or merge the later actions.
 - **If the disclosure message fires here** (per the Source Attribution Rules, and only if it has not already fired for this MIP), place it after the full action steps list and before the closing line — see Placement rule above.
