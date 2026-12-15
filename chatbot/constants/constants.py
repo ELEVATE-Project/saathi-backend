@@ -259,6 +259,16 @@ MIP_START_DATE_CHOICE_CHANGE = 'change'                 # the user chose "Change
 # Chips of the question asked when a new date is given while a start date is saved (written in English, translated).
 MIP_START_DATE_CHIP_KEEP = 'Keep it'
 MIP_START_DATE_CHIP_CHANGE = 'Change it'
+# Line in the MIP facts block (context.py) while a start date is saved: an unrelated question that comes instead of
+# an answer to one of the two saved-date questions is answered first, then that question is asked again. The model
+# can't see the chips of earlier messages, so the line names them.
+MIP_CONTEXT_START_DATE_QUESTION_LINE = (
+    '- if your last message asked about the start date ("already set ... Would you like to change it?" or "What date '
+    'would you like to change it to?") and the user asks something unrelated instead of answering, answer it fully '
+    'first, then in the same message ask that same question again, close to your earlier wording. For the "change '
+    f'it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
+    'instead of the side-question closing. For "What date ...?" use no chips'
+)
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
 # MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
 MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'

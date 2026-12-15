@@ -15,8 +15,8 @@ import re
 from django.utils import timezone
 
 from chatbot.constants.constants import (
-    LOGGER_NAME, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION, MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED,
-    MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
+    LOGGER_NAME, MIP_CONTEXT_START_DATE_QUESTION_LINE, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION,
+    MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
 )
 from chatbot.models import Mip
 from chatbot.models.enums import MipStatus
@@ -66,6 +66,8 @@ def _mip_lines(mip, today):
         lines.append(f'- duration: {details.duration_days} days')
     if mip.start_date:
         lines.append(f'- start date: {_day(mip.start_date)}, {_relative(mip.start_date, today)}')
+        if mip.status != MipStatus.COMPLETED:
+            lines.append(MIP_CONTEXT_START_DATE_QUESTION_LINE)
     else:
         left = max(MIP_START_DATE_MAX_INVALID_ATTEMPTS - mip.start_date_invalid_attempts, 0)
         lines.append(f'- start date: not given yet ({left} more replies with no usable date, then the creation '
