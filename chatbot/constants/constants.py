@@ -128,6 +128,7 @@ MIP_FILE_DOCX = 'docx'
 # CompanyBot.other_params['mip'] (set by chatbot/scripts/bot_setup/saathi_bot.py OTHER_PARAMS).
 MIP_OTHER_PARAMS_KEY = 'mip'
 MIP_MAX_PER_CHAT_KEY = 'max_per_chat'
+MIP_STORY_PROVIDER_KEY = 'story_provider'           # per-company report switch: a MipStoryProvider value is on, empty is off
 MIP_ON_LIMIT_KEY = 'on_limit'                     # what suggest_new_chat does when the chat already has its MIP
 MIP_ON_LIMIT_NEW_CHAT_BUTTON = 'NEW_CHAT_BUTTON'  # the reply carries the "Start a new chat" action (default)
 MIP_ON_LIMIT_MESSAGE = 'MESSAGE'                  # text only, no action

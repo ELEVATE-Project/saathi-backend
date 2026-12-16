@@ -203,7 +203,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: two new.
+- **Env vars**: eight new (two for MIPs, six for Mitra).
   - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
     false). Leave it false until the story capture work ships: it decides whether the report
     check-ins are sent when a chat opens.
@@ -214,6 +214,24 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
   The value is converted to a number and is never less than 1 (0 or a negative value
   means 1). A value that is not a whole number stops the backend and celery at startup
   (`ValueError`).
+  - `MITRA_*`: how Saathi reaches Mitra, which writes the celebratory report
+    (`chatbot/services/mip/mitra_client.py`). Values differ per environment and come from the
+    Mitra team; they are not kept in this repo. Add them to the backend's environment config.
+    - `MITRA_API_BASE_URL`: Mitra API host.
+    - `MITRA_FE_BASE_URL`: Mitra web app host (where the user is sent).
+    - `MITRA_FLOW_ROUTE`: the Mitra flow that writes the report.
+    - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/`.
+    - `MITRA_FE_LOGIN_PATH`: optional; empty means `/login`.
+    - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
+      1 to 300 means 10.
+- **Report switch (per company, no deploy)**: `CompanyBot.other_params.mip.story_provider`.
+  `MITRA` (any case) means the report is on for that company; empty or missing means off. A value
+  that is not a provider also means off, with a warning in the log. Change it in Django admin
+  (Company bots → the bot → `other_params`). When it is off, the report check-ins of that
+  company are held back (they stay due and are sent once it is back on). The open-story endpoint
+  and the bot's report offer read the same switch (`common.get_story_provider`) when they ship. The report check-ins are sent only when both this
+  and `MIP_SEND_STORY_CHECK_INS` are on. **`sync_saathi_bot` sets it back to `MITRA` on every run**,
+  so switch it off again after a sync.
 - **Secrets, services, systemd units**: unchanged.
 
 ---
@@ -253,6 +271,8 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     |---|---|
     | `MIP_DEFAULT_MAX_PER_CHAT` | `1` |
     | `MIP_SEND_STORY_CHECK_INS` | `false` |
+    | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
+    | `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
     checks that the value reached `.env`.

@@ -49,8 +49,9 @@ That happens once: a MIP that ever had a next question (its History shows one) i
 schedule an admin cleared stays cleared.
 
 Report check-ins (rules triggered by MIP_COMPLETED or STORY_LEFT) stay due and are not sent while
-settings.MIP_SEND_STORY_CHECK_INS is off: their replies (Share now / Later / Continue) belong to the
-story work.
+settings.MIP_SEND_STORY_CHECK_INS is off, or while the MIP's company has the report switched off
+(CompanyBot.other_params.mip.story_provider empty, see common.get_story_provider): their replies
+(Share now / Later / Continue) belong to the story work.
 """
 import logging
 import time
@@ -73,11 +74,13 @@ from chatbot.services.mip.check_in_engine import (
     release_check_in_claim, rules_for_mip, stored_question_due, update_next_check_in,
 )
 from chatbot.services.mip.check_in_messages import check_in_extra_content, compose_check_in
+from chatbot.services.mip.common import get_story_provider
 from chatbot.services.mip.delivery import save_and_send_bot_message
 
 logger = logging.getLogger(LOGGER_NAME)
 
-# Triggers of the report (story) check-ins, sent only when settings.MIP_SEND_STORY_CHECK_INS is on.
+# Triggers of the report (story) check-ins, sent only when settings.MIP_SEND_STORY_CHECK_INS is on and the
+# company's report switch (story_provider) is on.
 STORY_TRIGGERS = (MipCheckInTrigger.MIP_COMPLETED, MipCheckInTrigger.STORY_LEFT)
 
 # Statuses a MIP made before check-ins can be in while it still takes questions.
@@ -97,7 +100,14 @@ def due_mips(session_id, today):
             .order_by('created_at', 'pk'))
     if not settings.MIP_SEND_STORY_CHECK_INS:
         mips = mips.exclude(next_check_in_rule__trigger__in=STORY_TRIGGERS)
-    return list(mips)
+    return [mip for mip in mips if _story_check_in_allowed(mip)]
+
+
+def _story_check_in_allowed(mip):
+    """False for a report check-in of a company whose report switch is off; it stays due until it is on."""
+    if mip.next_check_in_rule.trigger not in STORY_TRIGGERS:
+        return True
+    return get_story_provider(mip.chat_session.company_bot) is not None
 
 
 def _schedule_unscheduled_mips(session_id, today):
