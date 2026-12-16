@@ -250,6 +250,7 @@ MIP_TOOL_ARG_MIP_ID = 'mip_id'
 MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
 MIP_TOOL_ARG_START_DATE_UNKNOWN = 'start_date_unknown'  # already started, can't remember the day
 MIP_TOOL_ARG_NO_USABLE_DATE = 'no_usable_date'          # replied to the question, but no date can be read
+MIP_TOOL_ARG_START_DATE_GUESSED = 'start_date_guessed'  # the date is the model's guess: confirm it first
 MIP_TOOL_ARG_WITHDRAW = 'withdraw'                      # claim_mip_completion: not complete after all
 MIP_TOOL_ARG_END_DATE = 'end_date'                      # complete_mip: ISO date, YYYY-MM-DD
 MIP_TOOL_ARG_END_DATE_UNKNOWN = 'end_date_unknown'      # complete_mip: can't remember the day
@@ -298,6 +299,10 @@ MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
 # extra_content key on the bot message that asked "Would you like to change it?" (chips Keep it / Change it); its value
 # is the MIP id. change_choice "change" asks for the new date only while that question is open.
 MIP_START_DATE_CHANGE_ASKED_KEY = 'start_date_change_asked'
+# extra_content key on the bot message that proposed a guessed new start date ("Did you mean ...?"); its value is that
+# date (YYYY-MM-DD), for the MIP in start_date_new_date_asked. Only that exact date, sent without start_date_guessed
+# while this message is the chat's latest bot message, is saved. Every other start-date reply sets it to None.
+MIP_START_DATE_PROPOSED_KEY = 'start_date_proposed'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
@@ -306,6 +311,7 @@ MIP_TOOL_RESULT_ERROR = 'error'
 MIP_TOOL_RESULT_CONFIRM_CHANGE = 'confirm_change'   # a new date was given: ask Keep it / Change it first
 MIP_TOOL_RESULT_KEPT = 'kept'                       # the saved start date stays
 MIP_TOOL_RESULT_ASK_NEW_DATE = 'ask_new_date'       # the user chose to change it: ask for the new date
+MIP_TOOL_RESULT_CONFIRM_DATE = 'confirm_date'       # a guessed new date: ask the user to confirm it
 # The only MIP tools that may run in a turn holding retrieved text (KB chunks, web results), because they save
 # nothing. Every other MIP tool is refused there, so a tool added later is refused until it is listed here.
 MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT})
@@ -344,6 +350,19 @@ MIP_TOOL_NEXT_START_DATE_ASK_NEW = (
     "Nothing was changed yet. Ask the user the message as it is, in the chat's language (keep the MIP title "
     'exactly), and call no other MIP tool in this turn. No chips (quick_reply_chips []). When they reply with a '
     'date, call set_mip_start_date with it (the clear and guessed date rules apply).'
+)
+MIP_TOOL_NEXT_START_DATE_CONFIRM_DATE = (
+    "Nothing was changed yet. Ask the user the message as it is, in the chat's language (keep the date exactly). "
+    'No chips (quick_reply_chips []). Their next message is the answer: if they say yes, call set_mip_start_date '
+    'with exactly this start_date and without start_date_guessed; if they say no without a date, call it with '
+    f'change_choice "{MIP_START_DATE_CHOICE_CHANGE}"; if they give another date, call it with that date (the clear '
+    f'and guessed date rules apply); if they want to keep the saved date, call it with change_choice '
+    f'"{MIP_START_DATE_CHOICE_KEEP}".'
+)
+MIP_TOOL_NEXT_START_DATE_GUESS_FIRST_TIME = (
+    'Nothing was saved. No start date is saved yet, so start_date_guessed is not used here: ask the user yourself, '
+    "in the chat's language, whether they meant that exact date, and call set_mip_start_date with it, without "
+    'start_date_guessed, only after they say yes.'
 )
 MIP_TOOL_NEXT_START_DATE_NONE_SAVED = (
     'No start date is saved yet, so there is nothing to keep or change. Ask, in your own words, when they start; '

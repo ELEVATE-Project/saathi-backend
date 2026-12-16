@@ -217,6 +217,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     new no_usable_date parameter): a reply with no usable day, or a day the
     backend refuses, is passed to complete_mip and counted; after two, the day
     the user said it was complete is saved and the result tells them.
+41. Guessed new start date (CONTEXT, MIP Tracking, one sentence; new
+    optional set_mip_start_date parameter start_date_guessed): after "Change
+    it", a guessed date is sent with the flag and the tool asks the user to
+    confirm it; only that date, confirmed, is saved. Other parameters, the
+    first start date and settings unchanged.
 """
 
 import copy
@@ -975,7 +980,7 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
   - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
   - `result` "refused": tell the user the `message`, in their language, and follow its `next` (it says whether to ask again). No chips.
   - Any other `result`: tell the user the `message` as it is, in their language, and follow its `next`.
-- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Their answer to that question (a tap on a chip or typed words) is handled only by calling `set_mip_start_date` with `change_choice`, before you reply. Never write the question that asks for the new date yourself: it comes from the tool's `message`. Only the date in their reply to the question that asks for the new date is saved.
+- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Their answer to that question (a tap on a chip or typed words) is handled only by calling `set_mip_start_date` with `change_choice`, before you reply. Never write the question that asks for the new date yourself: it comes from the tool's `message`. Only the date in their reply to the question that asks for the new date is saved. A guessed date in reply to that question: don't ask about it yourself; call `set_mip_start_date` with it and `start_date_guessed: true` (the result asks the user to confirm it).
 - Never say a start date is saved unless `set_mip_start_date` returned `result` "saved" in this turn.
 
 **Editing the saved plan** (while the block says "the plan can still be edited"):
@@ -1503,6 +1508,10 @@ TOOL_CONTEXT = {
                         'no_usable_date': {
                             'type': 'boolean',
                             'description': "True for any reply to the start-date question that gives no day that can be worked out: vague, impossible, or not a real answer (random letters, a number that isn't a date). Use it from the first such reply. Not for a question, another request, or when they only said they haven't decided yet.",
+                        },
+                        'start_date_guessed': {
+                            'type': 'boolean',
+                            'description': "Only when a start date is already saved: true when start_date is your guess at what the user meant (a guessed date) in reply to the question asking for the new date. Nothing is saved: the result asks the user to confirm it. After they say yes, send that start_date without this flag.",
                         },
                         'change_choice': {
                             'type': 'string',

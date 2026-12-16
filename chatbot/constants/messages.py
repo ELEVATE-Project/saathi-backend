@@ -67,6 +67,9 @@ MIP_MSG_START_DATE_CONFIRM_CHANGE = ("Your **{title}** MIP start date is already
                                      "Would you like to change it?")
 MIP_MSG_START_DATE_KEPT = "Okay! Your **{title}** MIP will continue with the start date **{start_date}**."
 MIP_MSG_START_DATE_ASK_NEW = "Sure! What date would you like to change your **{title}** MIP start date to?"
+# a guessed new date (e.g. "early next month") is proposed first; only a yes to it saves it ({start_date}: the
+# weekday and the day, e.g. "Monday, 4 January 2027"),
+MIP_MSG_START_DATE_CONFIRM_GUESS = "Did you mean **{start_date}**?"
 # and a change that fails to save keeps the old date ({start_date}).
 MIP_MSG_START_DATE_UPDATE_FAILED = ("I couldn’t update your start date just now. Your existing start date is still "
                                     "**{start_date}**. Please try again in a moment.")
