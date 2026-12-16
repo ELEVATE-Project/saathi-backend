@@ -58,6 +58,10 @@ MIP_MSG_START_DATE_CHANGED = "Updated! I’ve changed your **{title}** MIP start
 # While a start date is saved (given by the user or the creation-day default): an unusable date keeps it,
 MIP_MSG_START_DATE_KEEP_EXISTING = ("That date doesn’t look right. Let’s stick with your existing start date, "
                                     "**{start_date}**, for **{title}**.")
+# after "Change it", "can't remember the day" is no new date: the saved one stays,
+MIP_MSG_START_DATE_UNKNOWN_KEEP_EXISTING = ("No problem if you can't remember the exact date. We'll keep your "
+                                           "existing start date for now. You can change it later if you remember "
+                                           "the date.")
 # a valid new date is not saved yet: the user is asked first (chips "Keep it" / "Change it"),
 MIP_MSG_START_DATE_CONFIRM_CHANGE = ("Your **{title}** MIP start date is already set to **{start_date}**. "
                                      "Would you like to change it?")

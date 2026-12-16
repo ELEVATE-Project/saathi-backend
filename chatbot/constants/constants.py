@@ -293,6 +293,9 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
 # MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
 MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
+# extra_content key on the bot message that asked "Would you like to change it?" (chips Keep it / Change it); its value
+# is the MIP id. change_choice "change" asks for the new date only while that question is open.
+MIP_START_DATE_CHANGE_ASKED_KEY = 'start_date_change_asked'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
