@@ -12,11 +12,13 @@ checks the change, saves once with its history reason and works out the next che
 - complete_mip: the completion date, saved in one step (no confirmation question). It must be today or
   earlier and not before the day the MIP was made or its start date, and the MIP needs a start date
   first. With require_claim (the bot tool always sets it) it also needs the user's completion claim.
-  "Don't remember" uses the day completion was reported (else today). A reply with no usable date (or one
-  refused as in the future or before the start or creation day) counts as one attempt; at the second the
-  same day is saved. COMPLETED + end_date: nothing about the MIP changes any more, and every tracking
-  check-in stops (the next question is the report reminder, sent only when MIP_SEND_STORY_CHECK_INS is on).
-  A closed MIP can still be completed; its closure notes are kept.
+  "Don't remember" uses the day completion was reported (completion_reported_on), as it is. A date the user
+  gives that is refused (unreadable, in the future, before the start or creation day) counts as one attempt;
+  from the second on the reported day is saved. A reply with no date or "don't remember" is not counted. The
+  reported day is never replaced by the start date or today and passes the same checks; when it is missing
+  or refused nothing is saved and the date is asked again. COMPLETED + end_date: nothing about the MIP
+  changes any more, and every tracking check-in stops (the next question is the report reminder, sent only
+  when MIP_SEND_STORY_CHECK_INS is on). A closed MIP can still be completed; its closure notes are kept.
 - close_mip: the user can't complete it. CLOSED + the challenges they described (closure_notes);
   no check-ins at all. An earlier completion claim is cleared, so completing it later needs a new claim.
 - update_steps: marks action steps done or not done (MipDetails.action_steps[i].status); a step's text
@@ -63,7 +65,8 @@ _REFUSAL_MESSAGES = {
     MIP_COMPLETION_REFUSED_UNKNOWN_STEP: MIP_MSG_STEP_UNKNOWN,
     MIP_COMPLETION_REFUSED_NOT_CLAIMED: MIP_MSG_COMPLETION_NOT_CLAIMED,
 }
-# Refusals of a date reply that count as one attempt (the others are about the MIP, not the date).
+# Refusals of a date the user gave that count as one attempt (the others are about the MIP, not the date). A reply
+# with no date or "don't remember" is never counted.
 _COUNTED_REFUSALS = (MIP_COMPLETION_REFUSED_INVALID, MIP_COMPLETION_REFUSED_FUTURE,
                      MIP_COMPLETION_REFUSED_BEFORE_START, MIP_COMPLETION_REFUSED_BEFORE_CREATION)
 
@@ -73,7 +76,7 @@ class CompletionResult(NamedTuple):
     mip: Mip | None              # the MIP after the change (unchanged when nothing was to change); None when refused
     reason: str | None = None    # MIP_COMPLETION_REFUSED_* when refused
     message: str | None = None   # the English reply the bot relays for a refusal
-    defaulted: bool = False      # the day they said it was complete was saved after the last unusable reply
+    defaulted: bool = False      # the day they said it was complete was saved after a refused date at the limit
 
 
 class StepsResult(NamedTuple):
@@ -123,8 +126,9 @@ def complete_mip(mip_id, *, end_date=None, end_date_unknown=False, no_usable_dat
                  require_claim=False):
     """Complete the MIP with the end date the user gave (`end_date` ISO), or with the day they said it was
     complete (`end_date_unknown`). `no_usable_date`: the user answered the question without a date that can be
-    read. Such a reply, or a date that is refused as in the future or before the start or creation day, counts as one
-    attempt; at MIP_COMPLETION_MAX_INVALID_ATTEMPTS the day they said it was complete is saved. `require_claim` (the
+    read; it is refused and not counted. A given `end_date` that is refused counts as one attempt; at
+    MIP_COMPLETION_MAX_INVALID_ATTEMPTS the day they said it was complete is saved if it passes the same checks
+    (else nothing is saved). `require_claim` (the
     bot tool always sets it): refused unless the user's completion claim is recorded, so a date alone never completes
     a MIP. Checked under the row lock."""
     now = timezone.now()
@@ -137,14 +141,19 @@ def complete_mip(mip_id, *, end_date=None, end_date_unknown=False, no_usable_dat
                                        end_date_unknown and not no_usable_date, today)
         defaulted = False
         if refusal:
-            if refusal[0] not in _COUNTED_REFUSALS:
+            # Only a date the user gave counts; a reply with no date or "don't remember" is just asked again.
+            date_given = not (no_usable_date or end_date_unknown) and bool(str(end_date or '').strip())
+            if refusal[0] not in _COUNTED_REFUSALS or not date_given:
                 return CompletionResult(None, *refusal)
             mip.completion_invalid_attempts += 1
-            if mip.completion_invalid_attempts < MIP_COMPLETION_MAX_INVALID_ATTEMPTS:
+            if mip.completion_invalid_attempts >= MIP_COMPLETION_MAX_INVALID_ATTEMPTS:
+                # The day the user said it was complete, checked by the same rules as a day they give.
+                day, fallback_refusal = _check_end_date(mip, None, True, today)
+                defaulted = fallback_refusal is None
+            if not defaulted:
                 mip._change_reason = MIP_HISTORY_REASON_COMPLETION_DATE_INVALID
                 mip.save(update_fields=['completion_invalid_attempts', 'updated_at'])
                 return CompletionResult(None, *refusal)
-            day, defaulted = max(mip.completion_reported_on or today, mip.start_date), True
 
         mip.status = MipStatus.COMPLETED
         mip.status_changed_at = now
@@ -169,7 +178,10 @@ def _check_end_date(mip, end_date, end_date_unknown, today):
     if mip.start_date is None:
         return None, _refusal(MIP_COMPLETION_REFUSED_NO_START_DATE, mip, action)
     if end_date_unknown:
-        day = max(mip.completion_reported_on or today, mip.start_date)
+        # The day the user said it was complete, as it is: never the start date or today.
+        day = mip.completion_reported_on
+        if day is None:
+            return None, _refusal(MIP_COMPLETION_REFUSED_NOT_CLAIMED, mip, action)
     else:
         day = parse_iso_date(end_date)
         if day is None:
