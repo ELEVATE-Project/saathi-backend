@@ -15,8 +15,9 @@ import re
 from django.utils import timezone
 
 from chatbot.constants.constants import (
-    LOGGER_NAME, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION, MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED,
-    MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
+    LOGGER_NAME, MIP_CONTEXT_COMPLETED_DATES_LINE, MIP_CONTEXT_REPORT_NOT_YET_LINE,
+    MIP_CONTEXT_START_DATE_QUESTION_LINE, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION, MIP_STEP_STATUS,
+    MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
 )
 from chatbot.models import Mip
 from chatbot.models.enums import MipStatus
@@ -66,6 +67,8 @@ def _mip_lines(mip, today):
         lines.append(f'- duration: {details.duration_days} days')
     if mip.start_date:
         lines.append(f'- start date: {_day(mip.start_date)}, {_relative(mip.start_date, today)}')
+        if mip.status != MipStatus.COMPLETED:
+            lines.append(MIP_CONTEXT_START_DATE_QUESTION_LINE)
     else:
         left = max(MIP_START_DATE_MAX_INVALID_ATTEMPTS - mip.start_date_invalid_attempts, 0)
         lines.append(f'- start date: not given yet ({left} more replies with no usable date, then the creation '
@@ -91,8 +94,11 @@ def _mip_lines(mip, today):
         lines += [f'  {number}. {_one_line(text)}' for number, text in enumerate(indicators, 1)]
     if mip.end_date:
         lines.append('- the end date is given: the plan can no longer be changed')
+        lines.append(MIP_CONTEXT_COMPLETED_DATES_LINE)
     else:
         lines.append('- the plan can still be edited until the end date is given (not its goal)')
+    if mip.status != MipStatus.COMPLETED:
+        lines.append(MIP_CONTEXT_REPORT_NOT_YET_LINE)
     return lines
 
 
