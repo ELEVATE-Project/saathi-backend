@@ -274,11 +274,13 @@ MIP_CONTEXT_START_DATE_QUESTION_LINE = (
     f'it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
     'instead of the side-question closing. For "What date ...?" use no chips'
 )
-# Line in the MIP facts block (context.py) once a MIP has its end date: a request to change its dates is refused kindly,
-# without offering another plan nobody asked for.
+# Line in the MIP facts block (context.py) once a MIP has its end date: nothing in it can be changed. A request to
+# change it is refused kindly, without offering a new plan here (one MIP per chat; a new one needs a new chat).
 MIP_CONTEXT_COMPLETED_DATES_LINE = (
-    '- its start and completion dates are final: refuse a request to change them kindly, and do not offer another '
-    'plan unless the user asks for one'
+    '- it is completed, so nothing in it can be changed: not its goal, objective, action steps, success indicators, '
+    'start date or completion date. If the user asks to change any of it, say so kindly and briefly, and that they '
+    'can still ask anything about it. Never offer to start a new or fresh plan: this chat holds one MIP. Only when '
+    'the user asks for a new challenge or plan, follow the next line'
 )
 # Line in the MIP facts block (context.py) until a MIP is completed: a celebratory report (story) needs a completed
 # MIP, so about a request for one (or for a template or draft of it) the bot says only this short reply. The rest of
@@ -431,6 +433,9 @@ MIP_NEW_CHAT_CARRY_MAX_CHARS = 2000
 # A chip whose (English) text contains this is dropped from a reply that carries the NEW_CHAT action: the button
 # does it. Chips are written in English and translated afterwards, so one check covers every language.
 MIP_NEW_CHAT_CHIP_MARKER = 'new chat'
+# A chip whose (English) text contains one of these is dropped in a chat that has a MIP (any status): one MIP per
+# chat, so it can't start another (a new one needs a new chat, through suggest_new_chat's button).
+MIP_NEW_PLAN_CHIP_MARKERS = ('new challenge', 'new plan')
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).
