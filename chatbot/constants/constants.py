@@ -252,6 +252,7 @@ MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
 MIP_TOOL_ARG_START_DATE_UNKNOWN = 'start_date_unknown'  # already started, can't remember the day
 MIP_TOOL_ARG_NO_USABLE_DATE = 'no_usable_date'          # replied to the question, but no date can be read
 MIP_TOOL_ARG_START_DATE_GUESSED = 'start_date_guessed'  # the date is the model's guess: confirm it first
+MIP_TOOL_ARG_START_DATE_VAGUE = 'start_date_vague'      # a new start date with no single day: ask for an exact one
 MIP_TOOL_ARG_WITHDRAW = 'withdraw'                      # claim_mip_completion: not complete after all
 MIP_TOOL_ARG_END_DATE = 'end_date'                      # complete_mip: ISO date, YYYY-MM-DD
 MIP_TOOL_ARG_END_DATE_UNKNOWN = 'end_date_unknown'      # complete_mip: can't remember the day
@@ -272,8 +273,8 @@ MIP_START_DATE_CHIP_CHANGE = 'Change it'
 MIP_CONTEXT_START_DATE_QUESTION_LINE = (
     '- if your last message asked about the start date ("already set ... Would you like to change it?" or "What date '
     'would you like to change it to?") and the user asks something unrelated instead of answering, answer it fully '
-    'first, then in the same message ask that same question again, close to your earlier wording. For the "change '
-    f'it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
+    'first, then in the same message ask that same question again, word for word as in your earlier message. For '
+    f'the "change it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
     'instead of the side-question closing. For "What date ...?" use no chips'
 )
 # Line in the MIP facts block (context.py) once a MIP has its end date: nothing in it can be changed. A request to
@@ -313,6 +314,41 @@ MIP_TOOL_RESULT_CONFIRM_CHANGE = 'confirm_change'   # a new date was given: ask 
 MIP_TOOL_RESULT_KEPT = 'kept'                       # the saved start date stays
 MIP_TOOL_RESULT_ASK_NEW_DATE = 'ask_new_date'       # the user chose to change it: ask for the new date
 MIP_TOOL_RESULT_CONFIRM_DATE = 'confirm_date'       # a guessed new date: ask the user to confirm it
+MIP_TOOL_RESULT_ASK_EXACT_DATE = 'ask_exact_date'   # a new date with no single day: ask for an exact date
+MIP_START_DATE_EXAMPLE_DAYS_AHEAD = 7   # the example in "Please provide a specific date": this many days from today
+# Lines in the MIP facts block (context.py, from mip/tools.start_date_question_line) while one of the saved-date
+# questions is open, read from the same extra_content markers the tool reads. Instructions only: the questions
+# themselves come from the tool's results. {day}: weekday and date of a proposed date, {iso}: that date as YYYY-MM-DD.
+MIP_CONTEXT_START_DATE_OPEN_CHANGE = (
+    '- open start-date question: your last start-date message asked whether to change the saved start date (Keep it '
+    '/ Change it). If the user answers it, call set_mip_start_date with change_choice before you reply; the next '
+    'question comes from its result. Never write that question yourself'
+)
+MIP_NEW_START_DATE_RULE = (
+    'a calendar date the user wrote as start_date; a day worked out from today (today, tomorrow, a weekday, this or '
+    'next weekday, in a number of days) as start_date with start_date_guessed true; a period with no single day '
+    '(early or mid month, next week) or words that could mean more than one day, with start_date_vague true and no '
+    'start_date'
+)
+MIP_CONTEXT_START_DATE_OPEN_DATE = (
+    '- open start-date question: your last message asked for the new start date of this MIP. If the user answers it, '
+    f'call set_mip_start_date before you reply: {MIP_NEW_START_DATE_RULE}. Never ask about the date yourself'
+)
+MIP_CONTEXT_START_DATE_OPEN_PROPOSAL = (
+    '- open start-date question: your last message asked the user to confirm the new start date {day} ({iso}). If '
+    'they say yes, call set_mip_start_date with start_date {iso} and without start_date_guessed; if they say no, call '
+    'it with change_choice "change"; if they give another date, call it with that date ('
+    + MIP_NEW_START_DATE_RULE.replace('{', '{{').replace('}', '}}') +
+    '); if they want to keep the saved date, call it with change_choice "keep". Never ask about the date yourself'
+)
+# Line in the MIP facts block (context.py) while a start date is saved and none of the questions above is open: a
+# typed request to change the start date goes to the tool first, which asks Keep it / Change it. Without this line
+# the model sometimes asked for the new date itself, and the date the user gave started the change flow over.
+MIP_CONTEXT_START_DATE_CHANGE_REQUEST = (
+    '- if the user asks to change the start date without giving a new date, call set_mip_start_date with '
+    f'change_choice "{MIP_START_DATE_CHOICE_CHANGE}" before you reply: its result has the question to ask. Never ask '
+    'for the new start date yourself'
+)
 # The only MIP tools that may run in a turn holding retrieved text (KB chunks, web results), because they save
 # nothing. Every other MIP tool is refused there, so a tool added later is refused until it is listed here.
 MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT})
@@ -350,15 +386,24 @@ MIP_TOOL_NEXT_START_DATE_KEPT = (
 MIP_TOOL_NEXT_START_DATE_ASK_NEW = (
     "Nothing was changed yet. Ask the user the message as it is, in the chat's language (keep the MIP title "
     'exactly), and call no other MIP tool in this turn. No chips (quick_reply_chips []). When they reply with a '
-    'date, call set_mip_start_date with it (the clear and guessed date rules apply).'
+    f'date, call set_mip_start_date with it: {MIP_NEW_START_DATE_RULE}.'
 )
 MIP_TOOL_NEXT_START_DATE_CONFIRM_DATE = (
     "Nothing was changed yet. Ask the user the message as it is, in the chat's language (keep the date exactly). "
     'No chips (quick_reply_chips []). Their next message is the answer: if they say yes, call set_mip_start_date '
     'with exactly this start_date and without start_date_guessed; if they say no without a date, call it with '
-    f'change_choice "{MIP_START_DATE_CHOICE_CHANGE}"; if they give another date, call it with that date (the clear '
-    f'and guessed date rules apply); if they want to keep the saved date, call it with change_choice '
+    f'change_choice "{MIP_START_DATE_CHOICE_CHANGE}"; if they give another date, call it with that date '
+    f'({MIP_NEW_START_DATE_RULE}); if they want to keep the saved date, call it with change_choice '
     f'"{MIP_START_DATE_CHOICE_KEEP}".'
+)
+MIP_TOOL_NEXT_START_DATE_ASK_EXACT = (
+    "Nothing was changed. Ask the user the message as it is, in the chat's language (keep the MIP title and the "
+    'date exactly), and call no other MIP tool in this turn. No chips (quick_reply_chips []). When they reply, call '
+    f'set_mip_start_date with their answer: {MIP_NEW_START_DATE_RULE}.'
+)
+MIP_TOOL_NEXT_START_DATE_VAGUE_FIRST_TIME = (
+    'Nothing was saved and nothing was counted. No start date is saved yet, so start_date_vague is not used here: '
+    'follow the start date rules for a first start date in the prompt.'
 )
 MIP_TOOL_NEXT_START_DATE_GUESS_FIRST_TIME = (
     'Nothing was saved. No start date is saved yet, so start_date_guessed is not used here: ask the user yourself, '
