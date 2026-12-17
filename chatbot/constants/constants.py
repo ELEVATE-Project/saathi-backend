@@ -506,8 +506,9 @@ MIP_NEW_CHAT_CARRY_MAX_CHARS = 2000
 # does it. Chips are written in English and translated afterwards, so one check covers every language.
 MIP_NEW_CHAT_CHIP_MARKER = 'new chat'
 # A chip whose (English) text contains one of these is dropped in a chat that has a MIP (any status): one MIP per
-# chat, so it can't start another (a new one needs a new chat, through suggest_new_chat's button).
-MIP_NEW_PLAN_CHIP_MARKERS = ('new challenge', 'new plan')
+# chat, so it can't start another (a new one needs a new chat, through suggest_new_chat's button). A chip only
+# sends its words into this chat, so a new-chat chip can't open one either.
+MIP_NEW_PLAN_CHIP_MARKERS = ('new challenge', 'new plan', 'new chat')
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).
