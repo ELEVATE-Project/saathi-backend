@@ -239,6 +239,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     (both days in words, no chips), also when the same figures come again;
     never guessed, never a no usable date. The day-first example is now
     25/12. Saved-date changes and settings unchanged.
+45. Future completion day (CONTEXT, Completion, refused bullet): the
+    backend's message is told as it is. The backend words it for how the
+    user said it was complete (on their own or in reply to a check-in). No
+    today's date, no chips. Date checks, counting, tools and settings
+    unchanged.
 """
 
 import copy
@@ -1045,6 +1050,7 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. When a re
 - After `complete_mip`:
   - `result` "saved": tell them the result's `congratulation` in their language, keeping its MIP title and date; you may add one short warm sentence of your own. Ask nothing to confirm it. Say nothing about reports or check-ins. Call `respond_to_user` with `quick_reply_chips: []`.
   - `result` "refused": tell the user the `message`, in their language, and ask for the day again. No chips. When its `next` asks for the completion claim first, or says the turn used search results, follow that `next` instead.
+    - **A future day** (the `message` says "not a future date"): tell them the `message` as it is, in their language. It is already worded for how they told you it was complete, and it already asks for the day. Don't add today's date, rule wording such as "can't be after today", or a second question. No chips (quick_reply_chips []).
 - Never say a MIP is completed unless `complete_mip` returned `result` "saved" in this turn.
 
 **Difficulties** (the user can't or won't complete the MIP):
