@@ -234,6 +234,7 @@ MIP_HISTORY_REASON_COMPLETION_DATE_INVALID = 'no usable completion date given'  
 MIP_HISTORY_REASON_COMPLETION_DATE_DEFAULTED = 'completion date defaulted to the day it was reported'   # after the last
 MIP_HISTORY_REASON_CLOSED = 'MIP closed, not completed'
 MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetails
+MIP_HISTORY_REASON_STORY_STARTED = 'user opened the report' # story_open.open_story, on Mip and MipStory
 
 # ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
 # Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
@@ -542,6 +543,19 @@ MIP_STORY_REMOVED = '[removed]'                      # stands in for an email ad
 MIP_STORY_PHONE_MIN_DIGITS = 7
 MIP_STORY_PHONE_ALWAYS_DIGITS = 10                   # from this many digits a run is a phone number, however it is grouped
 MIP_STORY_PHONE_MIN_DIGITS_WITH_PLUS = 5
+
+# ── Open-story endpoint, POST /api/mip/<id>/story/open/ (chatbot/services/mip/story_open.py) ──
+# The code of an error response; the frontend branches on it, so these are part of its contract.
+MIP_STORY_OPEN_NOT_FOUND = 'MIP_NOT_FOUND'      # 404: no such MIP, or not the caller's
+MIP_STORY_OPEN_NOT_COMPLETED = 'MIP_NOT_COMPLETED'      # 409: the report needs a completed MIP
+MIP_STORY_OPEN_NOT_AVAILABLE = 'STORY_NOT_AVAILABLE'    # 409: report off for the company, or no session to reopen
+MIP_STORY_OPEN_PROVIDER_DOWN = 'MITRA_UNAVAILABLE'      # 503: Mitra failed or isn't configured; nothing saved
+MIP_STORY_OPEN_ERRORS = {   # code: (HTTP status, error text)
+    MIP_STORY_OPEN_NOT_FOUND: (404, 'MIP not found.'),
+    MIP_STORY_OPEN_NOT_COMPLETED: (409, 'The report is available once the MIP is completed.'),
+    MIP_STORY_OPEN_NOT_AVAILABLE: (409, 'The report is not available for this MIP.'),
+    MIP_STORY_OPEN_PROVIDER_DOWN: (503, 'The report service is not reachable right now. Please try again.'),
+}
 
 # ── MIP check-ins sent when a chat opens (chatbot/services/mip/due_check_ins.py, BE-05) ──
 # The chat-history API (GET /api/companychat/?session=) sends due check-ins only on its first page and

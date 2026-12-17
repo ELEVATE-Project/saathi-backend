@@ -7,6 +7,7 @@ Every Mitra call goes through this module:
   module never retries; the caller decides.
 - get_session(token, session): GET the session's progress, returns Mitra's JSON as is (the caller maps it).
 - build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
+- require_configured(token): raises MitraNotConfigured unless all three calls above could be made.
 
 `token` is the user's own login token: it goes to Mitra as the x-auth-token header and as the
 sso query parameter. It is never logged, and neither is the redirect URL that carries it. Hosts, paths,
@@ -98,7 +99,7 @@ def create_session(token, context, language, return_url):
     url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_SESSION_API_PATH)
     data, elapsed_ms = _call('PUT', url, token, 201, 'create_session', json=body)
     session = data.get('session')
-    if not isinstance(session, str) or not session:
+    if not isinstance(session, str) or not session.strip():  # a blank id would be stored and reused
         logger.warning('[mitra] create_session: HTTP 201 in %dms, no session id', elapsed_ms)
         raise MitraBadResponse('[mitra] create_session: response has no session id', 201)
     logger.info('[mitra] create_session: HTTP 201 in %dms, session %s', elapsed_ms, session)
@@ -123,6 +124,11 @@ def build_redirect_url(token, session):
         raise ValueError('session is required')
     query = urlencode({SSO_PARAM: token, FLOW_ROUTE_PARAM: settings.MITRA_FLOW_ROUTE, SESSION_PARAM: session})
     return f'{settings.MITRA_FE_BASE_URL.rstrip("/")}/{settings.MITRA_FE_LOGIN_PATH.strip("/")}?{query}'
+
+
+def require_configured(token):
+    """Raise MitraNotConfigured unless the token and every setting the calls above need are present."""
+    _require(token, 'MITRA_API_BASE_URL', 'MITRA_FE_BASE_URL', 'MITRA_FLOW_ROUTE')
 
 
 def _url(base, path, session=None):

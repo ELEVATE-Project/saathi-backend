@@ -14,6 +14,9 @@ from chatbot.models.enums import MipStoryProvider
 
 logger = logging.getLogger(LOGGER_NAME)
 
+# The Mip fields update_next_check_in sets, for a save that only reschedules the next question.
+SCHEDULE_FIELDS = ['check_in_count', 'next_check_in_rule', 'next_check_in_on', 'updated_at']
+
 
 def parse_iso_date(value):
     """A date from a date or an ISO 'YYYY-MM-DD' string; None when it isn't one."""

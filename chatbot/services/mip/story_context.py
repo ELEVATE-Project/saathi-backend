@@ -70,16 +70,18 @@ _PHONE = re.compile(r'(?P<date>(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?!\d)|(?<!\d)\d{1,2}
 _YEAR = re.compile(r'^(?:19|20)\d\d$')
 
 
-def build_story_context(mip, *, track_usage=True):
+def build_story_context(mip, *, track_usage=True, usage_responses=None):
     """
     The PUT `context` for `mip`. Never raises for a summary problem (the summary is then empty).
 
     track_usage: add the summary call's tokens and cost to the chat's totals; the preview command passes False
     so that it saves nothing.
+    usage_responses: a list to receive the summary call's gateway response instead of counting it here. The
+    open-story endpoint counts it after its transaction, since counting locks the chat row.
     """
     notes = []
     plan = _plan_fields(mip, notes)
-    summary, source, summary_notes = _tracking_summary(mip, plan, track_usage)
+    summary, source, summary_notes = _tracking_summary(mip, plan, track_usage, usage_responses)
     notes += summary_notes
     values = dict(plan, tracking_summary=summary)
     context = _scrub({CONTEXT_KEYS[name]: value for name, value in values.items()})
@@ -141,10 +143,10 @@ def _empty_summary():
     return {'challenges': [], 'help_requests': [], _ADAPTATIONS: [], 'outcomes': []}
 
 
-def _tracking_summary(mip, plan, track_usage):
+def _tracking_summary(mip, plan, track_usage, usage_responses=None):
     """(summary, source, notes). source is 'bot' or 'empty (<reason>)'; never raises."""
     try:
-        arguments, reason, left_out = _ask_bot(mip, plan, track_usage)
+        arguments, reason, left_out = _ask_bot(mip, plan, track_usage, usage_responses)
     except Exception:
         logger.exception('[mip] story summary for MIP %s failed', mip.pk)
         arguments, reason, left_out = None, 'error', 0
@@ -168,7 +170,7 @@ def _story_bot(mip):
     return flow.story_bot if flow else None
 
 
-def _ask_bot(mip, plan, track_usage):
+def _ask_bot(mip, plan, track_usage, usage_responses=None):
     """(tool arguments or None, reason when None, messages left out)."""
     bot = _story_bot(mip)
     if bot is None:
@@ -192,7 +194,9 @@ def _ask_bot(mip, plan, track_usage):
     )
     if not response:
         return None, 'no response from the LLM gateway', left_out
-    if track_usage:
+    if usage_responses is not None:
+        usage_responses.append(response)
+    elif track_usage:
         # Counting the call's cost must never cost the summary.
         try:
             track_session_usage(session_id, response, MIP_STORY_SUMMARY_CALL_KIND)

@@ -380,6 +380,9 @@ except ValueError:
     MITRA_TIMEOUT_SECONDS = 10.0
 if not 1 <= MITRA_TIMEOUT_SECONDS <= 300:  # also catches nan and inf
     MITRA_TIMEOUT_SECONDS = 10.0
+# The Saathi frontend's address, e.g. https://saathi.example.org: the report's return_url sends the user back
+# to <SAATHI_FE_BASE_URL>/common-chat/<session>. Empty: the report can't be opened (open-story returns 503).
+SAATHI_FE_BASE_URL = (os.getenv('SAATHI_FE_BASE_URL') or '').strip().rstrip('/')
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Your Project API',

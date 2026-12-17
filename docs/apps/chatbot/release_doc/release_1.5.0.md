@@ -108,6 +108,16 @@
   `{session, tag}` (was `{session, show}`), and the replies that save a start date, complete
   a MIP or close it carry it too, so the open page updates the tag live.
   The frontend reads both.
+- **Open the celebratory report**: `POST /api/mip/<mip_id>/story/open/` (header `X-auth-token`, no
+  body; `chatbot/services/mip/story_open.py`). Called when the user taps the Mitra link in chat. It makes
+  the user's Mitra session the first time (summary bot, then Mitra's PUT) and reuses it after that, and
+  answers `200 {"url"}`: a fresh Mitra login URL that holds the user's login token, so it is never stored or
+  logged. Errors are `{"code", "error"}`: 404 `MIP_NOT_FOUND` (no such MIP, or not the caller's), 409
+  `MIP_NOT_COMPLETED`, 409 `STORY_NOT_AVAILABLE` (report switched off for the company, or a generated report
+  with no Mitra session to reopen), 503
+  `MITRA_UNAVAILABLE` (Mitra failed, timed out or isn't configured; nothing is saved, the user can retry).
+  Responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. The MIP's row stays
+  locked while the summary (up to 30 s) and the PUT run, so a double tap makes one session.
 - No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
   its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
@@ -203,7 +213,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: eight new (two for MIPs, six for Mitra).
+- **Env vars**: nine new (two for MIPs, six for Mitra, one for the Saathi frontend's address).
   - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
     false). Leave it false until the story capture work ships: it decides whether the report
     check-ins are sent when a chat opens.
@@ -223,13 +233,17 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/`.
     - `MITRA_FE_LOGIN_PATH`: optional; empty means `/login`.
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
-      1 to 300 means 10.
+      1 to 300 means 10. Keep it at 20 or less: the user waits for the summary and the PUT in one
+      request, and proxies in front of the backend often cut a request at 60 s.
+  - `SAATHI_FE_BASE_URL`: the Saathi frontend's address (e.g. `https://saathi.example.org`). Mitra sends the
+    user back to `<SAATHI_FE_BASE_URL>/common-chat/<session>`. Empty means the report can't be opened (503).
 - **Report switch (per company, no deploy)**: `CompanyBot.other_params.mip.story_provider`.
   `MITRA` (any case) means the report is on for that company; empty or missing means off. A value
   that is not a provider also means off, with a warning in the log. Change it in Django admin
   (Company bots → the bot → `other_params`). When it is off, the report check-ins of that
   company are held back (they stay due and are sent once it is back on). The open-story endpoint
-  and the bot's report offer read the same switch (`common.get_story_provider`) when they ship. The report check-ins are sent only when both this
+  reads the same switch (`common.get_story_provider`; off: 409 `STORY_NOT_AVAILABLE`), and so will the
+  bot's report offer when it ships. The report check-ins are sent only when both this
   and `MIP_SEND_STORY_CHECK_INS` are on. **`sync_saathi_bot` sets it back to `MITRA` on every run**,
   so switch it off again after a sync.
 - **Secrets, services, systemd units**: unchanged.
@@ -273,6 +287,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     | `MIP_SEND_STORY_CHECK_INS` | `false` |
     | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
     | `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
+    | `SAATHI_FE_BASE_URL` | the Saathi frontend's address in that environment (https, no trailing `/`) |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
     checks that the value reached `.env`.
