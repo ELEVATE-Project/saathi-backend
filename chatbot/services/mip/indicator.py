@@ -17,9 +17,10 @@ A story that is in progress or declined leaves the tag at Completed.
 - GET /api/chatsession/ (list and both detail routes) returns mip_tag per chat, worked out
   at that moment by annotate_mip_tag. Nothing is stored on the chat.
 - Live replies that change the tag carry extra_content.mip_indicator {session, tag}
-  (mip_indicator_extra), so the open page updates that chat without a refetch. Only MIP
-  creation sends it; a status changed any other way (e.g. in the Django admin) shows the
-  next time the chat list loads.
+  (mip_indicator_extra), so the open page updates that chat without a refetch. MIP creation
+  and the MIP tools that change a status (set_mip_start_date, complete_mip, close_mip;
+  services/mip/tools.py) send it. A status changed any other way (e.g. in the Django admin)
+  shows the next time the chat list loads. BE-13's story-generated step must send it too.
 
 A chat holds one MIP (one MIP per session); if it ever holds more, its latest MIP counts.
 """

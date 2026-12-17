@@ -17,14 +17,21 @@ compose_check_in never raises. With no writer bot, a gateway error, no tool call
 a message that is empty, too long or has a leftover placeholder, it returns the rule's
 template. The chips always come from the rule, never from the LLM.
 
+The completion-date question (trigger COMPLETION_CLAIMED) is asked only while the completion
+date is missing, so a template naming {end_date} can't be used there. When its template
+can't be used (empty, a date not saved, or a placeholder left), the date-free question
+MIP_MSG_CHECK_IN_END_DATE_QUESTION is the reference wording and the fallback instead, so it
+always has text. For every other rule an unusable template gives '' as before.
+
 Callers:
 - The first ASK_START_DATE question, sent right after the download, is the rule's
-  fixed template (creation.get_start_date_question). It is saved with
+  fixed template (creation.first_question). It is saved with
   check_in_extra_content, like every check-in, so later asks can see it.
-- The check-in engine (BE-05, not built yet) calls compose_check_in for every
-  question it sends when a chat opens. It translates the text, saves it with
-  check_in_extra_content, then sends it, the same way as the start-date question in
-  common_handler._send_mip_start_date_question (saved first, so a failed send loses nothing).
+- Sending due questions when a chat opens (BE-05, not built yet) calls compose_check_in
+  for every question it sends. It first claims the ask with
+  check_in_engine.record_check_in_ask (sends nothing when that returns None), then
+  translates the text, saves it with check_in_extra_content and sends it, the same way as
+  the start-date question in common_handler (saved first, so a failed send loses nothing).
 
 The writer gets one user message: TODAY, CHECK-IN, MIP, PREVIOUS CHECK-INS, RECENT
 CONVERSATION. Its prompt names these sections. A conversation that ends with a user
@@ -47,11 +54,14 @@ from chatbot.constants.constants import (
     MIP_CHECK_IN_TOOL_MESSAGE, MIP_IDS_KEY, MIP_OTHER_PARAMS_KEY, MIP_STEP_ACTION, MIP_STEP_STATUS,
     MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, QUICK_REPLY_CHIPS_KEY,
 )
+from chatbot.constants.messages import MIP_MSG_CHECK_IN_END_DATE_QUESTION
 from chatbot.llm_models.llm_gateway import (
     build_call_metadata, build_gateway_params, call_llm_gateway, get_effective_provider_model,
 )
 from chatbot.models import CompanyBot, CompanyChat, MipStory
-from chatbot.models.enums import MipStatus, MipStoryStatus
+from chatbot.models.enums import MipCheckInTrigger, MipStatus, MipStoryStatus
+from chatbot.services.mip.check_in_engine import check_in_rows
+from chatbot.services.mip.common import created_day, format_day
 from chatbot.services.mip.creation import render_rule_message, rule_chips
 from chatbot.utils.chat_utils import format_message_as_per_openai_format
 from chatbot.utils.usage_utils import track_session_usage
@@ -96,7 +106,11 @@ def compose_check_in(mip, rule, *, today=None, previous=None):
     chat when None. Passing it lets a probe try several asks in a row without saving them.
     """
     chips = rule_chips(rule)
-    template = render_rule_message(rule.message_template, mip.title).strip()
+    template = render_rule_message(rule.message_template, mip).strip()
+    if rule.trigger == MipCheckInTrigger.COMPLETION_CLAIMED and (not template or '{' in template or '}' in template):
+        logger.warning('[mip] check-in %s for MIP %s: template can\'t be used; date-free completion-date '
+                       'question used', rule.code, mip.pk)
+        template = render_rule_message(MIP_MSG_CHECK_IN_END_DATE_QUESTION, mip).strip()
     try:
         text, reason = _write(mip, rule, today or timezone.localdate(), template, chips, previous)
     except Exception:
@@ -110,7 +124,7 @@ def compose_check_in(mip, rule, *, today=None, previous=None):
 
 def previous_check_ins(mip, limit=MIP_CHECK_IN_PREVIOUS_LIMIT):
     """The latest check-ins saved in the MIP's chat for this MIP, newest first."""
-    rows = (_check_in_rows(mip)
+    rows = (check_in_rows(mip)
             .order_by('-created_at', '-id')
             .values('created_at', 'message', 'other_params')[:limit])
     return [
@@ -141,7 +155,7 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
                        made_report_before):
     """The writer bot's user message (sections named in its prompt)."""
     details = _details(mip)
-    lines = [f'TODAY: {_day(today)} ({today.strftime("%A")})', '', 'CHECK-IN',
+    lines = [f'TODAY: {format_day(today)} ({today.strftime("%A")})', '', 'CHECK-IN',
              f'- code: {rule.code}',
              f'- purpose: {rule.name}',
              f'- reference wording: {reference}',
@@ -150,29 +164,30 @@ def build_writer_input(mip, rule, *, today, reference, chips, previous, asked_be
              '', 'MIP',
              f'- title: {mip.title}',
              f'- status: {_STATUS_TEXT.get(mip.status, mip.status)}']
-    created = timezone.localtime(mip.created_at).date()
-    lines.append(f'- plan made on: {_day(created)} ({_relative(created, today)})')
+    created = created_day(mip)
+    lines.append(f'- plan made on: {format_day(created)} ({_relative(created, today)})')
     if details is not None:
         lines.append(f'- duration: {details.duration_days} days')
     if mip.start_date:
-        lines.append(f'- start date: {_day(mip.start_date)} ({_relative(mip.start_date, today)})')
+        lines.append(f'- start date: {format_day(mip.start_date)} ({_relative(mip.start_date, today)})')
         plan_day = (today - mip.start_date).days + 1
         if details is not None and 1 <= plan_day <= details.duration_days:
             lines.append(f'- today is day {plan_day} of {details.duration_days} of the plan')
     else:
         lines.append('- start date: not given yet')
     if mip.planned_end_date:
-        lines.append(f'- planned end date: {_day(mip.planned_end_date)} ({_relative(mip.planned_end_date, today)})')
-    reported = getattr(mip, 'completion_reported_on', None)   # added with the completion tools (BE-07)
+        lines.append(f'- planned end date: {format_day(mip.planned_end_date)} '
+                     f'({_relative(mip.planned_end_date, today)})')
+    reported = mip.completion_reported_on
     if reported:
-        lines.append(f'- said it was complete on: {_day(reported)} ({_relative(reported, today)})')
+        lines.append(f'- said it was complete on: {format_day(reported)} ({_relative(reported, today)})')
     if mip.end_date:
-        lines.append(f'- completed on: {_day(mip.end_date)}')
+        lines.append(f'- completed on: {format_day(mip.end_date)}')
     lines += _step_lines(details)
     lines.append(f'- has made a celebratory report for another MIP before: {"yes" if made_report_before else "no"}')
 
     lines += ['', 'PREVIOUS CHECK-INS (newest first)']
-    lines += [f'- {_day(p.on)}: "{p.text}"' for p in previous] or ['(none)']
+    lines += [f'- {format_day(p.on)}: "{p.text}"' for p in previous] or ['(none)']
     lines += ['', 'RECENT CONVERSATION (oldest first)']
     lines += [f'{speaker}: {text}' for speaker, text in conversation] or ['(none)']
     return '\n'.join(lines)
@@ -187,7 +202,7 @@ def _write(mip, rule, today, template, chips, previous):
         return None, 'no check-in writer bot'
     if previous is None:
         previous = previous_check_ins(mip)
-        asked_before = _check_in_rows(mip).filter(
+        asked_before = check_in_rows(mip).filter(
             **{f'other_params__{EXTRA_CONTENT_KEY}__{MIP_CHECK_IN_KEY}': rule.code}).count()
     else:
         previous = list(previous)
@@ -275,15 +290,6 @@ def _message_problem(text):
     return None
 
 
-def _check_in_rows(mip):
-    """Saved check-in messages about this MIP in its chat."""
-    return CompanyChat.objects.filter(**{
-        'session': mip.chat_session.session,
-        f'other_params__{EXTRA_CONTENT_KEY}__has_key': MIP_CHECK_IN_KEY,
-        f'other_params__{EXTRA_CONTENT_KEY}__{MIP_IDS_KEY}__contains': [mip.pk],
-    })
-
-
 def _made_report_before(mip):
     """Whether the user has a generated celebratory report for another MIP."""
     return (MipStory.objects
@@ -312,10 +318,6 @@ def _step_lines(details):
         week = step.get(MIP_STEP_WEEK)
         lines.append(f'  {number}. [{mark}] {action}' + (f' ({week})' if week else ''))
     return lines
-
-
-def _day(value):
-    return f'{value.day} {value.strftime("%B %Y")}'
 
 
 def _relative(value, today):

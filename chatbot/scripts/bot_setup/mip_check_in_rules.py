@@ -32,8 +32,10 @@ check_in_messages.compose_check_in. Engine rules beyond the schedule fields:
   date of a MIP that isn't completed, whatever the user answered at the end
   check-in; first ask 3 days later.
 - ASK_END_DATE: first asked in the chat when the user says the MIP is done
-  (by the bot); the re-asks start the day after the planned end date, or the
-  day after the claim when that is later or there is no planned end date.
+  (by the bot, after the claim_mip_completion tool); the re-asks are daily
+  from the day after the claim. A MIP with no start date is asked its start
+  date first. A saved completion date always completes the MIP, so this is
+  only asked while the date is missing.
 
 RETIRED_CODES are rules this file no longer manages: sync_saathi_bot.py sets
 an existing row inactive (never deletes it) and never creates one.
@@ -79,6 +81,25 @@ an existing row inactive (never deletes it) and never creates one.
    - REPORT_REMINDER and REPORT_CONTINUE: weekly (were daily).
    - No chips on date questions; midpoint and end copy and chips from
      Plans/messages.md.
+5. Completion (engine only, no rule data change): ASK_END_DATE re-asks
+   daily from the day after the claim, no longer only after the planned end.
+   A closed MIP is asked nothing, even after a claim.
+6. Product wording for the end and after-end check-ins (message_template
+   only; chips, schedule and priority unchanged, WEEKLY_CHECK_IN still every
+   3 days):
+   - END_CHECK_IN: "Your {title} MIP has reached its planned end. Have you
+     completed it?"
+   - WEEKLY_CHECK_IN: "How is your {title} MIP going? Are you still working
+     on it?"
+7. END_CHECK_IN priority 19 (was 20): when the end check-in and the
+   completion follow-up (WEEKLY_CHECK_IN) are both missed, the end check-in
+   is asked first. No other rule is affected.
+8. ASK_END_DATE (engine only, no rule data change): a template that can't
+   be used (it names {end_date}, which is never saved while this is asked)
+   is replaced by a date-free question. An ask counts only once its message
+   is saved; otherwise it is asked again at the next chat opening.
+9. ASK_START_DATE names the MIP (message_template only): "When would you
+   like to start working on your **{title}** MIP?", with the saved title.
 """
 
 FLOW_ROUTE = 'saathi'
@@ -111,7 +132,7 @@ RULES = [
     _rule(
         'ASK_START_DATE', 'Start date question and daily reminder', 'MIP_CREATED', 'EVERY_N_DAYS',
         every_n_days=1, max_asks=None, priority=10,
-        message_template='When would you like to start working on this MIP?',
+        message_template='When would you like to start working on your **{title}** MIP?',
     ),
     _rule(
         'PROGRESS_CHECK_IN', 'Progress check-in', 'START_DATE_SET', 'EVERY_N_DAYS',
@@ -128,15 +149,14 @@ RULES = [
     ),
     _rule(
         'END_CHECK_IN', 'End date check-in', 'START_DATE_SET', 'PERCENT_OF_TIMELINE',
-        percent_of_timeline=100, max_asks=1, priority=20,
-        message_template='Your MIP on {title} has reached its planned end date. Have you completed it?',
+        percent_of_timeline=100, max_asks=1, priority=19,
+        message_template='Your {title} MIP has reached its planned end. Have you completed it?',
         quick_reply_chips=["Yes, I've completed it", 'Not yet'],
     ),
     _rule(
         'WEEKLY_CHECK_IN', 'Completion follow-up', 'TIMELINE_ENDED', 'EVERY_N_DAYS',
         every_n_days=3, max_asks=None, priority=20,
-        message_template='Your MIP on {title} has passed its planned end date. Have you completed it, '
-                         'or are you still working on it?',
+        message_template='How is your {title} MIP going? Are you still working on it?',
         quick_reply_chips=_PROGRESS_CHIPS,
     ),
     _rule(

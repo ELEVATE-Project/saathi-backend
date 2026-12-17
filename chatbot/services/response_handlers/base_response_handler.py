@@ -5,16 +5,20 @@ from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
 from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.constants.constants import (
-    CHIPS_FOLLOW_UP_INSTRUCTION, FINISH_REASON_STOP, MAX_PARALLEL_KB_CALLS, OPENROUTER_WEB_SEARCH_TOOL_NAME,
+    CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
+    MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
+    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS, MIP_ON_LIMIT_KEY,
+    MIP_OTHER_PARAMS_KEY, MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME, RETRIEVED_CONTENT_TAG_PATTERN,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
-    SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, WEB_SEARCH_RETRY_INSTRUCTION, WEB_SEARCH_TOOL_NAME,
+    SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
+    WEB_SEARCH_TOOL_NAME,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
     call_llm_gateway_stream, get_effective_provider_model, web_search_budget, web_search_tool_name,
 )
-from chatbot.models import ChatSession, ChatStatus, CompanyBotTypeChoices
+from chatbot.models import ChatSession, ChatStatus, CompanyBotTypeChoices, Mip
 from chatbot.models.bot_vernacular_model import BotVernacular
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.models.enums import OperationTypeChoices, PreProcessOutputMode
@@ -32,7 +36,7 @@ REFUSAL_FINISH_REASONS = ('content_filter', 'refusal')
 
 
 # Wrapper tags inside untrusted retrieved text (any case); see _wrap_retrieved_content.
-_WRAPPER_TAG = re.compile(r'</?retrieved_content', re.IGNORECASE)
+_WRAPPER_TAG = re.compile(RETRIEVED_CONTENT_TAG_PATTERN, re.IGNORECASE)
 
 
 class BaseResponseHandler(ABC):
@@ -42,7 +46,8 @@ class BaseResponseHandler(ABC):
         self.default_error_message = 'I am sorry, I could not understood completely. Could you rephrase this please?'
         self.preprocessing_service = PreprocessingService()
         self.postprocessing_service = PostprocessingService()
-        self._executable_tools = {'search_knowledge_base'}
+        # The backend runs these itself; the MIP tools are chatbot/services/mip/tools.py (BE-07).
+        self._executable_tools = {'search_knowledge_base'} | set(MIP_TOOL_NAMES)
         self._gateway_handled_tools = {WEB_SEARCH_TOOL_NAME, OPENROUTER_WEB_SEARCH_TOOL_NAME}
         self._metadata_tools = {'respond_to_user'}
 
@@ -596,6 +601,8 @@ class BaseResponseHandler(ABC):
         current_tools = tools
         current_tool_choice = tool_choice
         retrieved_chunks = []
+        # extra_content from MIP tools run this turn (mip_indicator), added to whatever the turn returns.
+        turn_extra = {}
         append_to_last = False
         max_iterations = 5
         turn_usage = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0, 'cost_usd': 0.0, 'web_searches': 0,
@@ -628,7 +635,7 @@ class BaseResponseHandler(ABC):
                     cache_policy=cache_policy, metadata={**admin_metadata, **call_metadata},
                     retrieved_chunks=retrieved_chunks, append_to_last=append_to_last,
                     use_web_search=use_web_search, turn_usage=turn_usage, request_ids=request_ids,
-                    bot_history_id=bot_history_id,
+                    bot_history_id=bot_history_id, turn_extra=turn_extra,
                 )
             else:
                 result = self._call_gateway_non_stream(
@@ -648,7 +655,10 @@ class BaseResponseHandler(ABC):
 
             if not result or (isinstance(result, tuple) and result[0] is None):
                 # Keep the ids of the calls already made this turn, so the fallback reply links to them (T04).
-                return None, ({'_llm_request_ids': list(request_ids)} if request_ids else None), None
+                failed_extra = dict(turn_extra)
+                if request_ids:
+                    failed_extra['_llm_request_ids'] = list(request_ids)
+                return None, failed_extra or None, None
 
             response_data, extra, finish = result
 
@@ -667,7 +677,7 @@ class BaseResponseHandler(ABC):
                 err_msg, is_vernacular = self.get_error_message(company_bot, language)
                 return self._with_turn_usage(
                     err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None, turn_usage,
-                    request_ids,
+                    request_ids, turn_extra=turn_extra,
                 )
 
             # Thinking blocks must go back unchanged on the assistant turn that carries the tool call.
@@ -707,7 +717,7 @@ class BaseResponseHandler(ABC):
                         err_msg, is_vernacular = self.get_error_message(company_bot, language)
                         return self._with_turn_usage(
                             err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None,
-                            turn_usage, request_ids,
+                            turn_usage, request_ids, turn_extra=turn_extra,
                         )
                     if not web_search_retried and self._needs_web_search_retry(
                             company_bot, response_data, finish, use_stream, use_web_search, turn_usage, messages):
@@ -723,7 +733,8 @@ class BaseResponseHandler(ABC):
                         continue
                     if not use_stream:
                         response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
-                    return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                    return self._with_turn_usage(
+                        response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
                 response_data, extra, finish = result
                 if not web_search_retried and self._needs_web_search_retry(
                         company_bot, response_data, finish, use_stream, use_web_search, turn_usage, messages):
@@ -748,7 +759,8 @@ class BaseResponseHandler(ABC):
                     if chips is not None:
                         extra = dict(extra or {})
                         extra[QUICK_REPLY_CHIPS_KEY] = chips
-                return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                return self._with_turn_usage(
+                    response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
             tool_name = response_data['function_call'].get('name', '')
             arguments = response_data['function_call'].get('arguments', {})
@@ -762,15 +774,35 @@ class BaseResponseHandler(ABC):
                 err_msg, is_vernacular = self.get_error_message(company_bot, language)
                 return self._with_turn_usage(
                     err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, None, turn_usage,
-                    request_ids,
+                    request_ids, turn_extra=turn_extra,
                 )
-            if not unoffered and tool_name not in self._executable_tools:
+            # Retrieved text the model has seen before making this response's calls: KB chunks or web results of
+            # earlier calls (retrieved_chunks), or a web search in this same response (its results reach the
+            # model inside the response). Such a turn can't change a MIP (mip/tools.py).
+            # A call with no search count, results or citations did not search (web_calls_no_evidence),
+            # wherever it comes in the turn: only unsure calls that showed some sign of a search count here.
+            unsure_searches = turn_usage.get('web_searches_unsure', 0) - turn_usage.get('web_calls_no_evidence', 0)
+            untrusted_seen = bool(retrieved_chunks) or bool(web_chunks) \
+                or bool(turn_usage.get('web_searches')) or unsure_searches > 0
+            untrusted_download = untrusted_seen and not unoffered and tool_name == DOWNLOAD_FILE_TOOL_NAME
+            # A complete plan's download saves a MIP: refused here, before the download handler saves, renders or
+            # sends anything. The model reads the refusal as the tool's result and asks the user.
+            download_refusal = None
+            if untrusted_download:
+                from chatbot.services.mip.tools import refuse_untrusted_download
+                download_refusal = refuse_untrusted_download(arguments, session_id=session_id)
+
+            if not unoffered and tool_name not in self._executable_tools and download_refusal is None:
                 logger.info(f'[tool_loop] passing through tool={tool_name} to process_response')
                 response_data, extra, finish = result
+                if untrusted_download:
+                    extra = extra or {}
+                    extra[UNTRUSTED_TURN_KEY] = True
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
-                return self._with_turn_usage(response_data, extra, finish, turn_usage, request_ids)
+                return self._with_turn_usage(
+                    response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
             # (call, result text) for every call of this response: each gets its own tool result.
             call_results = []
@@ -785,6 +817,8 @@ class BaseResponseHandler(ABC):
                 else:
                     tool_result_text = f'Tool "{tool_name}" is not available in this chat. Answer without it.'
                 call_results.append(({'id': tool_call_id, 'name': tool_name, 'arguments': arguments}, tool_result_text))
+            elif download_refusal is not None:
+                call_results.append(({'id': tool_call_id, 'name': tool_name, 'arguments': arguments}, download_refusal))
             else:
                 calls = parallel_calls or [{'id': tool_call_id, 'name': tool_name, 'arguments': arguments}]
                 if len(calls) > 1:
@@ -802,6 +836,8 @@ class BaseResponseHandler(ABC):
                         logger.info(f"[tool_loop] iteration={iteration} executing tool={call['name']}")
                         tool_result_text, new_chunks = self._execute_tool(
                             tool_name=call['name'], arguments=call['arguments'], company_bot=company_bot,
+                            session_id=session_id, profile_id=profile_id, turn_extra=turn_extra,
+                            untrusted_context=untrusted_seen,
                         )
                         kb_searched = kb_searched or call['name'] == 'search_knowledge_base'
                         if call['name'] == 'search_knowledge_base' and not new_chunks:
@@ -847,11 +883,28 @@ class BaseResponseHandler(ABC):
         err_msg, is_vernacular = self.get_error_message(company_bot, language)
         return self._with_turn_usage(
             err_msg, {'_is_vernacular_error': is_vernacular} if is_vernacular else None, 'stop',
-            turn_usage, request_ids,
+            turn_usage, request_ids, turn_extra=turn_extra,
         )
 
-    def _execute_tool(self, tool_name, arguments, company_bot):
-        """Execute a tool call and return (result_text_for_llm, retrieved_chunks)."""
+    def _execute_tool(self, tool_name, arguments, company_bot, *, session_id=None, profile_id=None, turn_extra=None,
+                      untrusted_context=False):
+        """Execute a tool call and return (result_text_for_llm, retrieved_chunks).
+
+        A MIP tool's extra_content (mip_indicator) is added to `turn_extra`, the turn's own extra_content.
+        `untrusted_context`: the turn already holds retrieved text (see execute_mip_tool).
+        """
+        if tool_name in MIP_TOOL_NAMES:
+            from chatbot.services.mip.tools import execute_mip_tool
+            mip_params = (getattr(company_bot, 'other_params', None) or {}).get(MIP_OTHER_PARAMS_KEY)
+            on_limit = mip_params.get(MIP_ON_LIMIT_KEY) if isinstance(mip_params, dict) else None
+            # turn_extra is passed read-only: set_mip_start_date saves no date after another start-date reply of
+            # this same turn.
+            result = execute_mip_tool(tool_name, arguments, session_id=session_id, profile_id=profile_id,
+                                      on_limit=on_limit, untrusted_context=untrusted_context, turn_extra=turn_extra)
+            if result.extra and turn_extra is not None:
+                turn_extra.update(result.extra)
+            logger.info(f'[tool_loop] {tool_name} session={session_id}: {result.text[:300]}')
+            return result.text, []
         if tool_name == 'search_knowledge_base':
             from chatbot.services.vector.vector_service import fetch_context_for_query
             query = arguments.get('query', '') if isinstance(arguments, dict) else ''
@@ -999,7 +1052,8 @@ class BaseResponseHandler(ABC):
                 ru_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                 if 'response' not in ru_args:
                     content = message.get('content', '') or ''
-                    quick_reply_chips = self._parse_if_string(ru_args.get('quick_reply_chips'), [])
+                    quick_reply_chips = self._without_new_plan_chip(
+                        session_id, self._parse_if_string(ru_args.get('quick_reply_chips'), []))
                     finalized_sources = self._parse_if_string(ru_args.get('finalized_sources'), [])
                     next_reply_conversion = ru_args.get('next_reply_conversion')
 
@@ -1044,7 +1098,14 @@ class BaseResponseHandler(ABC):
                 tc_name = passthrough_tc.get('function', {}).get('name') or passthrough_tc.get('name', '')
                 raw_args = passthrough_tc.get('function', {}).get('arguments', '{}')
                 arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                return {'function_call': {'name': tc_name, 'arguments': arguments}}, None, 'function_call'
+                # Internal, taken off by the tool loop: needed when it answers the call itself (a refused download).
+                passthrough_extra = {'_tool_call_id': passthrough_tc.get('id')}
+                web_chunks = self._extract_citation_chunks(message)
+                if web_chunks:
+                    passthrough_extra['_web_chunks'] = web_chunks
+                if thinking_blocks:
+                    passthrough_extra['_thinking_blocks'] = thinking_blocks
+                return {'function_call': {'name': tc_name, 'arguments': arguments}}, passthrough_extra, 'function_call'
 
             # T50: a call to a tool this request did not offer (web_search with web search off, or a made-up name).
             # The tool loop answers it with an error result; it must not fall through to the text below.
@@ -1090,8 +1151,10 @@ class BaseResponseHandler(ABC):
     def _handle_gateway_stream(
         self, gateway_messages, company_bot, session_id, profile_id, tools, tool_choice,
         channel_name, cache_policy=None, metadata=None, retrieved_chunks=None, append_to_last=False,
-        use_web_search=False, turn_usage=None, request_ids=None, bot_history_id=None,
+        use_web_search=False, turn_usage=None, request_ids=None, bot_history_id=None, turn_extra=None,
     ):
+        """One streamed LLM call. A final reply is saved and closed here, with `turn_extra` (extra_content of the MIP
+        tools run earlier this turn, e.g. mip_indicator) in its stop chunk and saved extra_content."""
         import json
         accumulated_content = []
         tool_calls_buffer = {}  # index -> {id, name, arguments}
@@ -1171,7 +1234,8 @@ class BaseResponseHandler(ABC):
                 if tc['name'] == 'respond_to_user' and 'response' not in tc_arguments:
                     # New format: text was already streamed token-by-token; tool call carries metadata only
                     content = ''.join(accumulated_content)
-                    quick_reply_chips = self._parse_if_string(tc_arguments.get('quick_reply_chips'), [])
+                    quick_reply_chips = self._without_new_plan_chip(
+                        session_id, self._parse_if_string(tc_arguments.get('quick_reply_chips'), []))
                     finalized_sources = self._parse_if_string(tc_arguments.get('finalized_sources'), [])
                     next_reply_conversion = tc_arguments.get('next_reply_conversion')
 
@@ -1191,12 +1255,14 @@ class BaseResponseHandler(ABC):
                     extra_content['_respond_to_user_handled'] = True
 
                     if content:
+                        extra_content.update(turn_extra or {})
+                        extra_content = self._without_new_chat_chip(extra_content)
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
                         save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
-                            other_params={'usage': usage_cost} if usage_cost else None,
+                            other_params=self._stream_other_params(usage_cost, turn_extra),
                             bot_history_id=bot_history_id,
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
@@ -1227,7 +1293,10 @@ class BaseResponseHandler(ABC):
                     # Signal to process_response handlers that text was already sent to WS
                     extra_for_tool['_text_streamed_to_ws'] = True
                 unoffered = self._is_unoffered_tool(tc['name'], tools, web_offered)  # T50
-                if tc['name'] in self._executable_tools or unoffered:
+                # Answered by the tool loop: the tools it runs, one not offered, or a refused download.
+                answered_by_loop = (tc['name'] in self._executable_tools or unoffered
+                                    or tc['name'] == DOWNLOAD_FILE_TOOL_NAME)
+                if answered_by_loop:
                     extra_for_tool['_tool_call_id'] = tc['id'] or None
                     if thinking_blocks:
                         extra_for_tool['_thinking_blocks'] = thinking_blocks
@@ -1239,7 +1308,7 @@ class BaseResponseHandler(ABC):
                     )
                 if unoffered:
                     extra_for_tool['_unoffered_tool'] = True
-                if citation_chunks and (tc['name'] in self._executable_tools or unoffered):
+                if citation_chunks and answered_by_loop:
                     extra_for_tool['_web_chunks'] = citation_chunks  # T50: kept by the tool loop
                 extra_for_tool = extra_for_tool or None
                 return {'function_call': {'name': tc['name'], 'arguments': tc_arguments}}, extra_for_tool, 'function_call'
@@ -1253,17 +1322,28 @@ class BaseResponseHandler(ABC):
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
-                    other_params={'usage': usage_cost} if usage_cost else None,
+                    other_params=self._stream_other_params(usage_cost, turn_extra),
                     bot_history_id=bot_history_id,
                 )
             sources = self._prepare_sources(all_chunks)
-            extra_content = {'sources': sources} if sources else None
+            extra_content = {**({'sources': sources} if sources else {}), **(turn_extra or {})} or None
             self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
             return content, extra_content, finish_reason or 'stop'
 
         except Exception as e:
             logger.error(f'Error in gateway stream handling: {e}', exc_info=True)
             return None, None, None
+
+    @staticmethod
+    def _stream_other_params(usage_cost, turn_extra):
+        """other_params of a streamed reply saved by _handle_gateway_stream: its usage, and the MIP tools'
+        extra_content of this turn (the non-stream path saves it in _handle_regular_response)."""
+        other_params = {}
+        if usage_cost:
+            other_params['usage'] = usage_cost
+        if turn_extra:
+            other_params[EXTRA_CONTENT_KEY] = dict(turn_extra)
+        return other_params or None
 
     def _prepare_sources(self, chunks):
         """Build deduplicated sources list from retrieved chunks for extra_content."""
@@ -1448,6 +1528,8 @@ class BaseResponseHandler(ABC):
         only when the first call searched, found nothing, and the count was lost.
         `web_calls_counted` counts every call that offered web search (with or without a count), so
         only the turn's first call can get the exemption; `_with_turn_usage` strips it.
+        A later no-evidence call still ends the turn's searches, but it does not mark the turn as holding
+        retrieved text (the MIP completion guard in the tool loop).
         """
         if turn_usage is None or not searches_allowed:
             return
@@ -1473,8 +1555,12 @@ class BaseResponseHandler(ABC):
             # Kept apart so the web search retry can tell it from a search whose count was lost.
             turn_usage['web_calls_no_evidence'] = turn_usage.get('web_calls_no_evidence', 0) + 1
 
-    def _with_turn_usage(self, response_data, extra, finish, turn_usage, request_ids=None):
-        """Return a (response, extra, finish) tuple with turn_usage and the gateway request ids injected into extra."""
+    def _with_turn_usage(self, response_data, extra, finish, turn_usage, request_ids=None, turn_extra=None):
+        """Return a (response, extra, finish) tuple with turn_usage, the gateway request ids and the turn's MIP tool
+        extra_content (`turn_extra`) injected into extra."""
+        if turn_extra:
+            extra = {**(extra if isinstance(extra, dict) else {}), **turn_extra}
+            extra = self._without_new_chat_chip(extra)
         # print, like the other [tool_loop] lines: logger.info is below the worker's log level.
         print(
             f"[tool_loop] web_searches={turn_usage.get('web_searches', 0)} "
@@ -1489,6 +1575,45 @@ class BaseResponseHandler(ABC):
             extra = dict(extra) if isinstance(extra, dict) else {}
             extra['_llm_request_ids'] = list(request_ids)
         return response_data, extra or None, finish
+
+    @staticmethod
+    def _without_new_chat_chip(extra):
+        """A reply carrying the NEW_CHAT action (suggest_new_chat) shows a "Start a new chat" button: drop any
+        chip that would do the same, keep the other chips."""
+        action = extra.get(MIP_ACTION_KEY)
+        chips = extra.get(QUICK_REPLY_CHIPS_KEY)
+        if not isinstance(action, dict) or action.get(MIP_ACTION_TYPE_KEY) != MIP_ACTION_NEW_CHAT \
+                or not isinstance(chips, list):
+            return extra
+        kept = [chip for chip in chips
+                if not (isinstance(chip, str) and MIP_NEW_CHAT_CHIP_MARKER in ' '.join(chip.split()).casefold())]
+        if len(kept) == len(chips):
+            return extra
+        logger.info(f'[tool_loop] dropped {len(chips) - len(kept)} new-chat chip(s) from a NEW_CHAT reply')
+        return {**extra, QUICK_REPLY_CHIPS_KEY: kept}
+
+    @staticmethod
+    def _without_new_plan_chip(session_id, chips):
+        """The chips without one that offers a new challenge or plan, when this chat has a MIP (any status): a chat
+        holds one MIP, and a new one needs a new chat (suggest_new_chat's button). The DB is read only when such a
+        chip is there; if that read fails, the chips are kept."""
+        if not isinstance(chips, list):
+            return chips
+        kept = [chip for chip in chips
+                if not (isinstance(chip, str)
+                        and any(marker in ' '.join(chip.split()).casefold() for marker in MIP_NEW_PLAN_CHIP_MARKERS))]
+        if len(kept) == len(chips):
+            return chips
+        try:
+            has_mip = Mip.objects.filter(chat_session__session=session_id).exists()
+        except Exception:
+            logger.exception(f'[tool_loop] MIP lookup for new-plan chips failed session={session_id}')
+            return chips
+        if not has_mip:
+            return chips
+        logger.info(f'[tool_loop] dropped {len(chips) - len(kept)} new-plan chip(s) in a chat that has its MIP '
+                    f'session={session_id}')
+        return kept
 
     def _accumulate_usage(self, accumulator, usage_cost):
         """Add a single call's usage_cost into a running accumulator dict."""

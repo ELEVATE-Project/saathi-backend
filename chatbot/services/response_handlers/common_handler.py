@@ -1,15 +1,15 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
 from chatbot.constants.constants import (
-    EXTRA_CONTENT_KEY, FINISH_REASON_STOP, INITIATED_BY_AI, MIP_HISTORY_REASON_FILES_SAVED,
-    MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE, MIP_RULE_ASK_START_DATE,
+    DOWNLOAD_FILE_NAME_KEY, DOWNLOAD_FILE_TOOL_NAME, DOWNLOAD_KEY, MIP_HISTORY_REASON_FILES_SAVED,
+    MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE, UNTRUSTED_TURN_KEY,
 )
-from chatbot.constants.messages import MSG_MIP_DOWNLOAD_UNAVAILABLE
+from chatbot.constants.messages import MSG_MIP_DOWNLOAD_UNAVAILABLE, MSG_MIP_PLAN_UPDATED
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
 from asgiref.sync import async_to_sync
 from chatbot.utils.shiksha_chaupal.date_utils import handle_date_prompt
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import send_bot_message, translate_and_send_message, translate_bot_message
+from chatbot.celery_tasks.handle_message import translate_and_send_message
 from chatbot.utils.audio_provider_utils import text_translate_provider
 from functools import lru_cache
 import logging
@@ -984,51 +984,91 @@ class CommonResponseHandler(BaseResponseHandler):
     def _save_mip_if_complete(self, *, arguments, chat_session, company_bot, profile_id, flow_name,
                               session_id, language):
         """
-        Save the MIP for a complete plan download (BE-03a) and work out the start-date question.
-        Called before the plan's files are rendered, so the MIP never depends on them; the
-        caller adds the rendered files with creation.save_mip_files.
+        Save the MIP for a complete plan download (BE-03a) with its first question, ASK_START_DATE
+        due today, and claim that first ask through the check-in engine (BE-03b). Called when the
+        user clicks Download, before the plan's files are rendered, so the MIP never depends on
+        them; the caller adds the rendered files with creation.save_mip_files. Returns None when no
+        MIP was created or changed (knowledge download, partial plan, a chat the profile doesn't
+        own, or a full chat whose MIP can't be edited), else a MipFollowup(mip, question=(message,
+        chips) or None, extra={...}, check_in=rule code, created, edited).
 
-        Returns None when no MIP was created or found (knowledge download, partial plan, or a
-        chat the profile doesn't own), else a MipFollowup(mip, question=(message, chips) or None,
-        extra={...}, created). In a chat already at its MIP limit, the download is that chat's MIP
-        downloaded again (creation.redownload_mip): created=False and no question, so its new
-        files go on the same MIP and the start-date question is not asked again.
+        In a chat whose latest MIP is still open (no end date), or that is at its MIP limit, the
+        download is a later download of the chat's MIP (creation.update_mip_from_download), even when
+        the limit leaves room for another: created=False, edited=True when the plan or title
+        changed, and no question, so the start-date question is not asked again.
+
+        The ask is claimed (recorded) right after creation, before the download message and the
+        question go out: the next question moves to tomorrow, so nothing else (the chat-open
+        sender, on a reconnect) can ask it again today. If the claim fails, the question is still
+        sent; if it returns None (already asked, or no longer due today), it is not sent.
+        A first question whose saved date is after today (a flow whose first rule waits some days) is
+        neither claimed nor sent here, also when a claim would fail: the chat-open sender asks it on its date.
         """
+        from django.utils import timezone
+
+        from chatbot.models import Mip
         from chatbot.models.company_models import Flow
+        from chatbot.services.mip.check_in_engine import record_check_in_ask
         from chatbot.services.mip.creation import (
-            MipFollowup, build_mip_content, create_mip_from_download, get_start_date_question, is_mip_download,
-            redownload_mip,
+            MipFollowup, create_mip_from_download, first_question, plan_to_save, update_mip_from_download,
         )
         from chatbot.services.mip.indicator import mip_indicator_extra, mip_tag
 
-        if not is_mip_download(arguments):
-            return None
-        content, reason = build_mip_content(arguments)
+        content, reason = plan_to_save(arguments)
         if content is None:
-            logger.info('[mip] plan not complete (%s); MIP not saved', reason)
+            logger.info('[mip] no complete plan (%s); MIP not saved', reason)
             return None
 
+        now = timezone.now()   # one clock read for creation and the claim, so both see the same day
+        flow = Flow.objects.filter(flow_route=flow_name).first() if flow_name else None
         mip = create_mip_from_download(
             chat_session=chat_session, profile_id=profile_id, company_bot=company_bot,
-            content=content, language=language,
+            content=content, language=language, flow=flow, now=now,
         )
         if mip is None:
-            mip = redownload_mip(chat_session=chat_session, profile_id=profile_id, company_bot=company_bot)
-            if mip is None:
+            edit = update_mip_from_download(
+                chat_session=chat_session, profile_id=profile_id, content=content, now=now,
+            )
+            if edit is None:
                 return None
-            logger.info('[mip] plan of MIP %s downloaded again; its new files are saved on it', mip.pk)
             return MipFollowup(
-                mip=mip,
-                question=None,
-                extra={MIP_IDS_KEY: [mip.pk], **mip_indicator_extra(session_id, mip_tag(mip.status))},
-                created=False,
+                mip=edit.mip, question=None,
+                extra={MIP_IDS_KEY: [edit.mip.pk], **mip_indicator_extra(session_id, mip_tag(edit.mip.status))},
+                created=False, edited=edit.edited, plan=content,
             )
 
-        flow = Flow.objects.filter(flow_route=flow_name).first() if flow_name else None
-        question = get_start_date_question(flow, mip.title)
-        if question is None:
+        rule = mip.next_check_in_rule
+        question = first_question(rule, mip)
+        today = timezone.localtime(now).date()
+        try:
+            # The saved date, not the instance's: it can have changed since creation (e.g. in admin).
+            due_on = Mip.objects.filter(pk=mip.pk).values_list('next_check_in_on', flat=True).first()
+        except Exception:
+            logger.exception('[mip] reading the first question date of MIP %s failed; using the date set at '
+                             'creation', mip.pk)
+            due_on = mip.next_check_in_on
+        if rule is None:
             logger.error('[mip] no active ASK_START_DATE rule for flow %r; MIP %s created without the '
                          'start-date question (run the sync_saathi_bot script)', flow_name, mip.pk)
+        elif question is None:
+            logger.error('[mip] check-in rule %s of flow %r has an empty message; MIP %s created without the '
+                         'start-date question', rule.code, flow_name, mip.pk)
+        elif due_on is None or due_on > today:
+            # Not due yet: not claimed or sent now (a failed claim must not send it early either).
+            # The chat-open sender asks it on its date.
+            logger.info('[mip] first question %s for MIP %s is due on %s; asked on that day', rule.code, mip.pk, due_on)
+            question = None
+        else:
+            try:
+                claimed = record_check_in_ask(mip.pk, rule.code, now=now)
+                if claimed is None:
+                    logger.info('[mip] start-date question for MIP %s not claimed (already asked or no longer due); not sent', mip.pk)
+                    question = None
+                else:
+                    mip = claimed
+            except Exception:
+                logger.exception('[mip] recording the start-date ask for MIP %s failed; '
+                                 'sending the question anyway', mip.pk)
         return MipFollowup(
             mip=mip,
             question=question,
@@ -1036,54 +1076,49 @@ class CommonResponseHandler(BaseResponseHandler):
                 MIP_IDS_KEY: [mip.pk],
                 **mip_indicator_extra(session_id, mip_tag(mip.status)),
             },
+            check_in=rule.code if rule is not None else None,
+            plan=content,
         )
 
     def _send_mip_start_date_question(self, mip_followup, *, chat_session, company_bot, session_id,
                                       channel_name, language, profile_id):
         """
         Save, then send, the start-date question as its own bot message, after the download message.
+        Its ask was already claimed (recorded) when the MIP was saved (_save_mip_if_complete).
 
-        Nothing asks the start-date question again later, so it is saved before the live send: the chat
-        shows saved messages when it is opened, so a failed send still leaves the question, its MIP and
-        its indicator in the chat. Translating, saving and sending each fail on their own, without
-        stopping the next step.
+        It is saved before the live send (services/mip/delivery.py): the chat shows saved messages when
+        it is opened, so a failed send still leaves the question, its MIP and its indicator in the chat.
+        Translating, saving and sending each fail on their own, without stopping the next step. If all
+        fail, the ask still counts, and the next day's reminder (written by the check-in writer) asks again.
         """
         from chatbot.services.mip.check_in_messages import check_in_extra_content
+        from chatbot.services.mip.delivery import save_and_send_bot_message
 
         message, chips = mip_followup.question
-        mip_pk = mip_followup.mip.pk
-        # Saved as an ASK_START_DATE check-in, so the later asks see it (check_in_messages.previous_check_ins).
-        extra_content = {**check_in_extra_content(mip_followup.mip, MIP_RULE_ASK_START_DATE, chips),
+        # Saved as a check-in of its rule (ASK_START_DATE), so later asks see it (check_in_messages.previous_check_ins).
+        extra_content = {**check_in_extra_content(mip_followup.mip, mip_followup.check_in, chips),
                          **mip_followup.extra}
+        save_and_send_bot_message(
+            message=message, extra_content=extra_content, session_id=session_id, profile_id=profile_id,
+            language=language, company_bot=company_bot, channel_name=channel_name, step=chat_session.current_step,
+            what=f'start-date question for MIP {mip_followup.mip.pk}',
+        )
 
-        translated_message = None
-        try:
-            translated_message, extra_content = translate_bot_message(message, language, company_bot, extra_content)
-        except Exception:
-            logger.exception('[mip] translating the start-date question for MIP %s failed; '
-                             'saving and sending it in English', mip_pk)
-
-        try:
-            save_in_company_db(
-                session_id=session_id,
-                profile_id=profile_id,
-                initiated_by=INITIATED_BY_AI,
-                message=message,
-                chunks=None,
-                status=ChatStatus.IN_PROGRESS,
-                translated_message=translated_message,
-                stage=None,
-                other_params={EXTRA_CONTENT_KEY: extra_content},
-            )
-        except Exception:
-            logger.exception('[mip] saving the start-date question for MIP %s failed', mip_pk)
-
-        try:
-            send_bot_message(channel_name, translated_message or message, FINISH_REASON_STOP,
-                             chat_session.current_step, extra_content)
-        except Exception:
-            logger.exception('[mip] sending the start-date question for MIP %s failed; '
-                             'the chat shows the saved question when it is opened again', mip_pk)
+    def _send_download_unavailable(self, *, chat_session, chunks, company_bot, session_id, channel_name, language,
+                                   profile_id, bot_history_id):
+        """Send and save the "download is not available right now" reply, with no file; returns it."""
+        message = MSG_MIP_DOWNLOAD_UNAVAILABLE
+        translated_message = translate_and_send_message(
+            accumulated_message=message, current_channel_name=channel_name,
+            current_step_number=chat_session.current_step, finish_reason='stop', route=language,
+            company_bot=company_bot,
+        )
+        save_in_company_db(
+            session_id=session_id, profile_id=profile_id, initiated_by='AI', message=message, chunks=chunks,
+            status=ChatStatus.IN_PROGRESS, translated_message=translated_message, stage=None,
+            bot_history_id=bot_history_id,
+        )
+        return message
 
     def _handle_freeflow_function_call(self, response, chat_session, chunks, **kwargs):
         """Handle function calls for FREE_FLOW bots (like download_file)"""
@@ -1100,25 +1135,34 @@ class CommonResponseHandler(BaseResponseHandler):
         
         function_call_data = response.get('function_call', {})
         function_name = function_call_data.get('name')
-        arguments_str = function_call_data.get('arguments', '{}')
-        
-        # Parse arguments if it's a string
-        if isinstance(arguments_str, str):
-            try:
-                arguments = json.loads(arguments_str)
-            except:
-                import json_repair
-                arguments = json_repair.repair_json(arguments_str, return_objects=True)
-        else:
-            arguments = arguments_str
-        
+
+        # Parsed, with the saved goal on a plan: a MIP's goal never changes once it is created, so a later plan
+        # download in this chat is rendered and saved with it, whatever the model sent. The tool loop decides with
+        # the same function whether a download would save a MIP.
+        from chatbot.services.mip.creation import prepare_download
+        prepared = prepare_download(function_call_data.get('arguments', '{}'), chat_session)
+        arguments = prepared.arguments
+
         logger.info(f"Function: {function_name}, Arguments: {arguments}")
         print(f"DEBUG: Function: {function_name}, Arguments: {arguments}")
         
         # Handle download_file function
-        if function_name == 'download_file':
+        if function_name == DOWNLOAD_FILE_TOOL_NAME:
+            # Second check, before anything is saved, rendered or sent: the turn holds retrieved text (KB chunks,
+            # web results), so no MIP may be created or changed. The tool loop already refuses such a download
+            # (mip/tools.py refuse_untrusted_download); this covers a call it let through, e.g. the chat got its
+            # MIP in between.
+            if prepared.may_save_mip and (kwargs.get('llm_extra_content') or {}).get(UNTRUSTED_TURN_KEY):
+                logger.error('[download_file] session %s: plan download refused before saving, the turn holds '
+                             'retrieved text', session_id)
+                return self._send_download_unavailable(
+                    chat_session=chat_session, chunks=chunks, company_bot=company_bot, session_id=session_id,
+                    channel_name=channel_name, language=language, profile_id=profile_id,
+                    bot_history_id=kwargs.get('bot_history_id'),
+                )
+
             from chatbot.models.chat_models import ChatSession as _ChatSession
-            from chatbot.services.mip.creation import save_mip_files
+            from chatbot.services.mip.creation import first_download_file_name, save_mip_files
             from chatbot.utils.media_preview.media_creation import render_template_to_pdf, render_docx_from_template
             # create_docx_from_args (hardcoded python-docx generation, no admin template) is kept
             # in media_creation.py for reference but intentionally no longer used here - DOCX now
@@ -1158,7 +1202,18 @@ class CommonResponseHandler(BaseResponseHandler):
 
             filename_base = os.path.splitext(filename)[0]
             translated_filename = filename_base
-            if language != 'en':
+            # A later download of the chat's saved MIP keeps the name its first download gave the user (already
+            # translated), whatever filename the model sent this time.
+            first_file_name = None
+            if mip_followup and not mip_followup.created:
+                try:
+                    first_file_name = first_download_file_name(session_id, mip_followup.mip.pk)
+                except Exception:
+                    logger.exception('[download_file] reading the first file name of MIP %s failed; using the '
+                                     'filename sent', mip_followup.mip.pk)
+            if first_file_name:
+                translated_filename = first_file_name
+            elif language != 'en':
                 try:
                     filename_voice_provider = Voice.objects.filter(
                         company_bot=company_bot, type=VoiceType.TextToText, language=language
@@ -1220,15 +1275,17 @@ class CommonResponseHandler(BaseResponseHandler):
 
             logger.info(f'[download_file] pdf_url={pdf_url} docx_url={docx_url}')
 
-            # Add the rendered files to the MIP. A file that failed stays missing on a new MIP, and
-            # keeps its earlier link on a MIP downloaded again. The user is not told which file is
-            # missing (see the message below); a later download adds it.
+            # Add the rendered files to the MIP. A file that failed stays missing on a new or edited MIP
+            # (an edit cleared the old plan's links), and keeps its earlier link when the unchanged plan
+            # is downloaded again. The user is not told which file is missing (see the message below);
+            # a later download adds it. Not saved when a newer download changed the plan meanwhile.
             if mip_followup:
                 try:
                     save_mip_files(
                         mip_id=mip_followup.mip.pk, pdf_url=pdf_url, docx_url=docx_url,
-                        reason=(MIP_HISTORY_REASON_FILES_SAVED if mip_followup.created
+                        reason=(MIP_HISTORY_REASON_FILES_SAVED if mip_followup.created or mip_followup.edited
                                 else MIP_HISTORY_REASON_PLAN_FILES),
+                        plan=mip_followup.plan,
                     )
                 except Exception:
                     logger.exception('[download_file] saving the files of MIP %s failed', mip_followup.mip.pk)
@@ -1245,24 +1302,30 @@ class CommonResponseHandler(BaseResponseHandler):
             if docx_url:
                 download['docx_url'] = docx_url
             if display_filename:
-                download['file_name'] = display_filename
+                download[DOWNLOAD_FILE_NAME_KEY] = display_filename
 
             if mip_followup:
-                # A MIP download (new MIP or the chat's MIP downloaded again) gets the fixed confirmation
-                # with whatever files rendered, without saying which one failed; with no file at all, a
-                # "try again later" message. Either way the MIP is saved, and a new MIP's start-date
-                # question follows as its own message.
-                bot_message = MIP_READY_MESSAGE if (pdf_url or docx_url) else MSG_MIP_DOWNLOAD_UNAVAILABLE
+                # A MIP download gets a fixed confirmation with whatever files rendered, without saying
+                # which one failed: "ready to download" for a new MIP and for the unchanged plan
+                # downloaded again, "updated and ready to download" for an edit of the chat's MIP, and
+                # "try again later" when no file rendered. Either way the MIP (or the edit) is saved,
+                # and a new MIP's start-date question follows as its own message.
+                if not (pdf_url or docx_url):
+                    bot_message = MSG_MIP_DOWNLOAD_UNAVAILABLE
+                elif mip_followup.edited:
+                    bot_message = MSG_MIP_PLAN_UPDATED
+                else:
+                    bot_message = MIP_READY_MESSAGE
                 # The MIP and the chat's MIP tag go on the message too, so they don't depend on the
                 # files or on the start-date question being delivered.
-                extra_content_to_send = {'download': download} if download else {}
+                extra_content_to_send = {DOWNLOAD_KEY: download} if download else {}
                 extra_content_to_send.update(mip_followup.extra)
             elif not download:
                 bot_message, _ = self.get_error_message(company_bot, language)
                 extra_content_to_send = {}
             else:
                 bot_message = arguments.get('bot_message', f"Your file '{filename}' is ready to download.")
-                extra_content_to_send = {'download': download}
+                extra_content_to_send = {DOWNLOAD_KEY: download}
 
             preamble_already_sent = (kwargs.get('llm_extra_content') or {}).get('_text_streamed_to_ws', False)
             if preamble_already_sent:

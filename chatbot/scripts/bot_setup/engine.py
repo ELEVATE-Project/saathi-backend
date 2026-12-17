@@ -24,6 +24,13 @@ way on a fresh database and on an existing one:
   overwritten.
 - Nothing is ever deleted. Rows that aren't in the file are listed as
   "not managed".
+- Gateway provider: --provider picks the provider. The default is
+  openrouter, the provider the bot files' SETTINGS use. For another provider,
+  the bot file's GATEWAY_MODELS supplies the model. SETTINGS gateway_provider
+  and gateway_model are set from it, and gateway_sub_provider is cleared.
+- other_params.custom_model overrides gateway_model at runtime. A run that
+  changes the bot's provider removes it, because it names a model of the old
+  provider. Otherwise it is kept, with a WARNING that it is in use.
 
 The run itself:
 1. A dry run (the default) prints every change and writes nothing.
@@ -73,6 +80,9 @@ UPDATED = 'UPDATED'
 UNCHANGED = 'UNCHANGED'
 SKIPPED = 'SKIPPED'
 CHANGES = (CREATED, UPDATED)
+
+CUSTOM_MODEL_KEY = 'custom_model'   # other_params key that overrides gateway_model at runtime
+DEFAULT_PROVIDER = 'openrouter'   # --provider default: the gateway_provider in the bot files' SETTINGS
 
 PART_COMMON = 'common'   # applied when any other part is accepted (Language rows)
 PART_BOT = 'bot'
@@ -307,6 +317,15 @@ def validate_bot_module(module):
     unknown = sorted(set(module.SETTINGS) - set(SETTING_FIELDS) - set(forbidden))
     if unknown:
         problems.append(f'{route}: SETTINGS has unknown CompanyBot fields {unknown}')
+    models = getattr(module, 'GATEWAY_MODELS', None)
+    if models is not None:
+        if not isinstance(models, dict) or not models or not all(
+                isinstance(k, str) and k and isinstance(v, str) and v for k, v in models.items()):
+            problems.append(f'{route}: GATEWAY_MODELS must map provider names to model names')
+        elif 'gateway_provider' in module.SETTINGS and \
+                models.get(module.SETTINGS['gateway_provider']) != module.SETTINGS.get('gateway_model'):
+            problems.append(f'{route}: GATEWAY_MODELS[{module.SETTINGS["gateway_provider"]!r}] must equal SETTINGS '
+                            f'gateway_model {module.SETTINGS.get("gateway_model")!r}')
 
     codes = []
     for i, lang in enumerate(languages):
@@ -487,13 +506,17 @@ def plan_bot(ctx):
             diffs.append(_json_diff('tool_context', current_tools, desired_tools))
             bot.tool_context = dump_tool_context(desired_tools)
             fields.append('tool_context')
-        if module.OTHER_PARAMS:
-            current_params = bot.other_params if isinstance(bot.other_params, dict) else {}
-            merged = _merge_other_params(current_params, module.OTHER_PARAMS, _merged_keys(module))
-            if merged != current_params:
-                diffs.append(_json_diff('other_params', current_params, merged))
-                bot.other_params = merged
-                fields.append('other_params')
+        current_params = bot.other_params if isinstance(bot.other_params, dict) else {}
+        merged = _merge_other_params(current_params, module.OTHER_PARAMS, _merged_keys(module))
+        # bot.gateway_provider is still the stored one here; SETTINGS are set on the row below.
+        new_provider = module.SETTINGS.get('gateway_provider', bot.gateway_provider)
+        if bot.gateway_provider and new_provider != bot.gateway_provider \
+                and CUSTOM_MODEL_KEY not in module.OTHER_PARAMS:
+            merged.pop(CUSTOM_MODEL_KEY, None)   # as CompanyBot.save() does, so the plan shows it
+        if merged != current_params:
+            diffs.append(_json_diff('other_params', current_params, merged))
+            bot.other_params = merged
+            fields.append('other_params')
         for field, new in module.SETTINGS.items():
             old = getattr(bot, field)
             if old != new:
@@ -501,6 +524,10 @@ def plan_bot(ctx):
                 setattr(bot, field, copy.deepcopy(new))
                 fields.append(field)
         op = Op('bot', label, bot, UPDATED if fields else UNCHANGED, PART_BOT, fields, diffs, before)
+        override = merged.get(CUSTOM_MODEL_KEY)
+        if isinstance(override, str) and override.strip():
+            ctx.warn(op, f'other_params.{CUSTOM_MODEL_KEY} is {override!r}; requests use it instead of '
+                         f'gateway_model {bot.gateway_model!r}. Remove it in admin if it is not intended')
         before_sig = tool_signature(current_tools) if isinstance(current_tools, (dict, list)) else {}
         op.tool_breaking, op.tool_notes = compare_tools(before_sig, tool_signature(desired_tools))
 
@@ -1162,21 +1189,54 @@ def apply_ops(ctx, ops):
         ctx.log(f'{op.label} VERIFIED ({op.action})')
 
 
+# ── gateway provider ─────────────────────────────────────────────────────────
+
+class _ProviderView:
+    """A bot module whose SETTINGS are for another gateway provider. The module itself is not changed."""
+
+    def __init__(self, module, settings):
+        self._module = module
+        self.SETTINGS = settings
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
+def with_provider(module, provider):
+    """The bot module as it applies to `provider` (--provider).
+
+    For the file's own provider (SETTINGS gateway_provider), or no provider, the module is returned unchanged.
+    For another provider, the model comes from GATEWAY_MODELS. SETTINGS gateway_provider and gateway_model are
+    set from it, and gateway_sub_provider is cleared, because a sub-provider belongs to one provider.
+    """
+    if not provider or provider == module.SETTINGS.get('gateway_provider'):
+        return module
+    models = getattr(module, 'GATEWAY_MODELS', None) or {}
+    if provider not in models:
+        known = ', '.join(sorted(models)) or 'none'
+        raise SyncError(f'{module.ROUTE}: no model for --provider {provider!r} in GATEWAY_MODELS (has: {known}).')
+    settings = copy.deepcopy(module.SETTINGS)
+    settings.update(gateway_provider=provider, gateway_model=models[provider], gateway_sub_provider=None)
+    return _ProviderView(module, settings)
+
+
 # ── entry points ─────────────────────────────────────────────────────────────
 
 def run(*, script, bot_module, company_slug, do_apply=False, assume_yes=False, allow_breaking=False,
-        backup_dir=None, log=print, ask=None, link_hints=None, validators=(), flow_planners=()):
+        backup_dir=None, log=print, ask=None, link_hints=None, validators=(), flow_planners=(), provider=None):
     """
     Plan, print and (with do_apply) write one bot's configuration. Returns the exit code.
 
     validators: callables(bot_module) -> [problem] for extra files (e.g. check-in rules).
     flow_planners: callables(ctx) adding PART_FLOW ops after the flow is planned (rules, templates).
+    provider: the gateway provider (--provider); None keeps the file's SETTINGS (see with_provider).
     """
     problems = validate_bot_module(bot_module)
     for validator in validators:
         problems += validator(bot_module)
     if problems:
         raise SyncError('Invalid configuration files:\n  ' + '\n  '.join(problems))
+    bot_module = with_provider(bot_module, provider)
 
     company = Company.objects.filter(slug=company_slug).first()
     if company is None:
@@ -1195,7 +1255,8 @@ def run(*, script, bot_module, company_slug, do_apply=False, assume_yes=False, a
             planner(ctx)
 
     mode = 'APPLY' if do_apply else 'DRY RUN (nothing is written)'
-    log(f'{script} {getattr(bot_module, "RELEASE", "")}  company={company.slug}  {mode}')
+    gateway = f'{bot_module.SETTINGS.get("gateway_provider")} / {bot_module.SETTINGS.get("gateway_model")}'
+    log(f'{script} {getattr(bot_module, "RELEASE", "")}  company={company.slug}  gateway={gateway}  {mode}')
     log('')
     print_plan(ctx, dry_run=not do_apply)
     log('')
@@ -1238,6 +1299,9 @@ def build_parser(script, description):
     parser = argparse.ArgumentParser(prog=script, description=description,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--company', required=True, help='Company slug that owns the bot (routes are unique per company).')
+    parser.add_argument('--provider', default=DEFAULT_PROVIDER,
+                        help=f'Gateway provider for the bot (default: {DEFAULT_PROVIDER}). The model for it comes from '
+                             f'the bot file\'s GATEWAY_MODELS, e.g. --provider anthropic.')
     parser.add_argument('--apply', action='store_true', help='Write the changes (default: dry run, nothing written).')
     parser.add_argument('--yes', action='store_true', help='With --apply: answer yes to every question (non-interactive).')
     parser.add_argument('--allow-breaking', action='store_true',
@@ -1253,7 +1317,7 @@ def main(argv, *, script, description, **run_kwargs):
     try:
         return run(script=script, company_slug=options.company, do_apply=options.apply,
                    assume_yes=options.yes, allow_breaking=options.allow_breaking,
-                   backup_dir=options.backup_dir, **run_kwargs)
+                   backup_dir=options.backup_dir, provider=options.provider, **run_kwargs)
     except Refused as exc:
         print(f'Refused: {exc} Nothing written.', file=sys.stderr)
         return 2

@@ -4,6 +4,8 @@ Django admin for MIP tracking (Saathi 1.5.0, BE-02; design: Plans/SAATHI_1.5.0_M
 Who may change what (superusers only; everyone else, moderators included, only views):
 - MIP: the tracking fields (title, status, dates, check-ins, flags). Identity (ID, profile,
   user ID, session, company) and timestamps stay locked; status_changed_at follows status.
+  A change to what the check-ins depend on (status, tracking declined, the dates) recalculates
+  the next check-in, unless the same save also sets the next check-in by hand.
 - Story: every field except its MIP.
 - Check-in rules: add and edit. Rules whose code is in
   chatbot/scripts/bot_setup/mip_check_in_rules.py are rewritten by the next
@@ -37,9 +39,9 @@ from simple_history.admin import SimpleHistoryAdmin
 
 from chatbot.constants.constants import (
     ADMIN_SAFE_LINK_PREFIXES, MIP_ADMIN_EXPORT_FILENAME, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_ADMIN_ADDED,
-    MIP_HISTORY_REASON_ADMIN_EDITED, MIP_RULE_PLACEHOLDER_END_DATE, MIP_RULE_PLACEHOLDER_START_DATE,
-    MIP_RULE_PLACEHOLDER_TITLE, MIP_STEP_ACTION, MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE,
-    MIP_STORY_ELEMENT_TEXT,
+    MIP_HISTORY_REASON_ADMIN_EDITED, MIP_NEXT_CHECK_IN_FIELDS, MIP_RULE_PLACEHOLDER_END_DATE,
+    MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_SCHEDULE_INPUT_FIELDS, MIP_STEP_ACTION,
+    MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE, MIP_STORY_ELEMENT_TEXT,
 )
 from chatbot.constants.messages import (
     ADMIN_MSG_MIP_FILE_NOT_GENERATED, ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER, ADMIN_MSG_MIP_RULE_CHIPS,
@@ -53,6 +55,7 @@ from chatbot.filter.mip_filters import (
 )
 from chatbot.models import Mip, MipCheckInRule, MipDetails, MipStory
 from chatbot.models.enums import MipCheckInSchedule
+from chatbot.services.mip import check_in_engine
 from chatbot.utils.admin_config.export_mixin import ExportAllFieldsMixin
 
 
@@ -381,7 +384,8 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
     fieldsets = (
         ('MIP', {'fields': ('id', 'title', 'status', 'status_changed_at', 'company', 'user_id', 'profile_link',
                             'session_link', 'created_at', 'updated_at')}),
-        ('Timeline', {'fields': ('start_date', 'planned_end_date', 'end_date')}),
+        ('Timeline', {'fields': ('start_date', 'start_date_invalid_attempts', 'planned_end_date',
+                                 'completion_reported_on', 'end_date', 'closure_notes')}),
         ('Check-ins', {'fields': ('next_check_in_rule', 'next_check_in_on', 'check_in_count', 'last_check_in_at',
                                   'is_tracking_declined', 'help_note_shown')}),
     )
@@ -420,8 +424,13 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
         return form
 
     def save_model(self, request, obj, form, change):
-        if 'status' in form.changed_data:
+        changed = set(form.changed_data)
+        if 'status' in changed:
             obj.status_changed_at = timezone.now()
+        # Pausing, closing or declining tracking stops the stored check-in; resuming brings one back.
+        # A next check-in set by hand in the same save is kept.
+        if changed & set(MIP_SCHEDULE_INPUT_FIELDS) and not changed & set(MIP_NEXT_CHECK_IN_FIELDS):
+            check_in_engine.update_next_check_in(obj)
         super().save_model(request, obj, form, change)
 
     def save_formset(self, request, form, formset, change):
