@@ -897,8 +897,10 @@ class BaseResponseHandler(ABC):
             from chatbot.services.mip.tools import execute_mip_tool
             mip_params = (getattr(company_bot, 'other_params', None) or {}).get(MIP_OTHER_PARAMS_KEY)
             on_limit = mip_params.get(MIP_ON_LIMIT_KEY) if isinstance(mip_params, dict) else None
+            # turn_extra is passed read-only: set_mip_start_date saves no date after another start-date reply of
+            # this same turn.
             result = execute_mip_tool(tool_name, arguments, session_id=session_id, profile_id=profile_id,
-                                      on_limit=on_limit, untrusted_context=untrusted_context)
+                                      on_limit=on_limit, untrusted_context=untrusted_context, turn_extra=turn_extra)
             if result.extra and turn_extra is not None:
                 turn_extra.update(result.extra)
             logger.info(f'[tool_loop] {tool_name} session={session_id}: {result.text[:300]}')
