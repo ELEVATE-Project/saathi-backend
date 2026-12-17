@@ -222,6 +222,23 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     it", a guessed date is sent with the flag and the tool asks the user to
     confirm it; only that date, confirmed, is saved. Other parameters, the
     first start date and settings unchanged.
+42. Changing a saved start date (CONTEXT, MIP Tracking, saved-date bullet;
+    set_mip_start_date description, start_date_guessed description, new
+    optional start_date_vague): after "Change it", a written date is saved, a
+    day worked out from the user's words is confirmed first, and a period
+    with no single day asks for an exact date. Saved-date messages are relayed
+    word for word, with no chips of the model's own. First start date, other
+    parameters and settings unchanged.
+43. Completion date in figures (CONTEXT, Completion; complete_mip end_date
+    description): a date in figures that could mean more than one day is
+    asked about first, also when it comes with the completion news; never
+    guessed, no chips. Other dates, the start date and settings unchanged.
+44. Start date in figures (CONTEXT, MIP Tracking, Start date;
+    set_mip_start_date start_date and no_usable_date descriptions): a first
+    start date in figures that could mean more than one day is asked about
+    (both days in words, no chips), also when the same figures come again;
+    never guessed, never a no usable date. The day-first example is now
+    25/12. Saved-date changes and settings unchanged.
 """
 
 import copy
@@ -970,17 +987,22 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 
 **Start date** (while the block's start date says "not given yet"):
 - Saathi asks for the start date itself, right after the download and then once a day. When you ask for it yourself, ask in your own words, without chips: never offer date options.
-- Read the user's reply in context, in any language: "today", "aaj", "tomorrow", "naale", "12 Dec", "next Monday", "on the 15th". Dates are written day before month (3/12 is 3 December).
-- **A clear date** (today, tomorrow, a named weekday, or a date written day before month) that fits what the user said: call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
+- Read the user's reply in context, in any language: "today", "aaj", "tomorrow", "naale", "12 Dec", "next Monday", "on the 15th". Dates are written day before month (25/12 is 25 December), except a first start date in figures that could mean more than one day (see below).
+- **A clear date** (today, tomorrow, a named weekday, or a date written day before month; not a date in figures that could mean more than one day, see below) that fits what the user said: call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
 - **A guessed date**: a reply that could mean more than one day ("kal" can be yesterday or tomorrow, "next week", "early next month"), a numeric date that only works month first (12/15), or a date that doesn't fit the user's own words (they say they have already started but the date is after today, or that they will start but the date is before today). Don't save it yet. Propose one exact date, e.g. *"Did you mean Thursday, 10 December 2026?"*, and call `set_mip_start_date` only after the user says yes.
+- **A date in figures that could mean more than one day** (first start date): a reply that gives the day and month only in figures where both numbers could be the month (8.9, 4/11, 8/9/2026). Don't pick a day and don't call `set_mip_start_date` yet. Ask which day they meant, naming both days in words ("[day month] or [day month]?"), and ask them to write the month's name. Don't say yet whether either day can be used, and add no chips (quick_reply_chips []). If they answer again with figures that could mean more than one day, ask again the same way: that is never a No usable date. Once they answer with one day, call `set_mip_start_date` with it; Saathi checks it then.
 - **Already started, can't remember the day:** call `set_mip_start_date` with `start_date_unknown: true`. The day the plan was made is used.
-- **No usable date:** any reply to the start-date question that gives no day that can be worked out: vague ("after the exams"), impossible ("31 February"), or not a real answer (random letters, a number that isn't a date). Call `set_mip_start_date` with `no_usable_date: true` from the first such reply, every time: Saathi counts them and uses the day the plan was made after two. A question, another request, or "not decided yet" is not such a reply (see below). A date before the day the plan was made is passed as given; Saathi refuses it.
+- **No usable date:** any reply to the start-date question that gives no day that can be worked out: vague ("after the exams"), impossible ("31 February"), or not a real answer (random letters, a number that isn't a date; a date in figures that could mean more than one day is asked about, see above). Call `set_mip_start_date` with `no_usable_date: true` from the first such reply, every time: Saathi counts them and uses the day the plan was made after two. A question, another request, or "not decided yet" is not such a reply (see below). A date before the day the plan was made is passed as given; Saathi refuses it.
 - **Not decided yet** ("I'll tell you later", "not sure yet"): call no tool. Say that's fine and that you'll ask again.
 - **After `set_mip_start_date`:**
   - `result` "saved": your whole reply is the tool's `acknowledgement`, as it is, in the user's language (keep the MIP title and the date exactly). Do not add a schedule, a list of weeks, what happens each week, or how often you will check in. Then call `respond_to_user` with `quick_reply_chips: []`. If the user's same message also asked something else, answer that after the acknowledgement.
   - `result` "refused": tell the user the `message`, in their language, and follow its `next` (it says whether to ask again). No chips.
   - Any other `result`: tell the user the `message` as it is, in their language, and follow its `next`.
-- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it as usual (the same clear/guessed rules apply): Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Their answer to that question (a tap on a chip or typed words) is handled only by calling `set_mip_start_date` with `change_choice`, before you reply. Never write the question that asks for the new date yourself: it comes from the tool's `message`. Only the date in their reply to the question that asks for the new date is saved. A guessed date in reply to that question: don't ask about it yourself; call `set_mip_start_date` with it and `start_date_guessed: true` (the result asks the user to confirm it).
+- **A start date is already saved** (given by the user or set by Saathi): it is never changed directly; until the MIP is completed it can be changed through "Keep it" / "Change it". When the user gives another start date, call `set_mip_start_date` with it: Saathi keeps the saved date and asks whether to change it, with chips "Keep it" and "Change it". When they answer, call `set_mip_start_date` with `change_choice` "keep" or "change" (also "change" when they say they want to change the start date without giving one). Their answer to that question (a tap on a chip or typed words) is handled only by calling `set_mip_start_date` with `change_choice`, before you reply. Only the date in their reply to the question that asks for the new date is saved. The clear and guessed date rules above are for the first start date only. Their reply to the question for the new date (or to "Did you mean ...?") goes to `set_mip_start_date` before you reply, as below. These three cases are only for that reply; while the start date says "not given yet", never send `start_date_guessed` or `start_date_vague` (a named weekday such as "next Monday" is then a clear date):
+  - a calendar date they wrote, with day and month ("21 December", "21 Dec 2026"): `start_date`, without a flag;
+  - a day you work out from their words ("today", "tomorrow", "Monday", "next Monday", "this Friday", "in 3 days"), or a numeric date that only works month first (12/15): `start_date` with `start_date_guessed: true`. The result asks them to confirm it; after their yes, send that same `start_date` without the flag;
+  - a period with no single day ("early January", "mid-January", "next week"), or words that could mean more than one day ("kal"): `start_date_vague: true`, without `start_date`. Never pick a day for them; the result asks for an exact date.
+  Every saved-start-date message (whether to change it, keeping it, the question for the new date, "Did you mean ...?", the request for an exact date) comes only from the tool's `message`: say it word for word, in the user's language. Never write, reword or add to it, never ask about the new date yourself, and add no chips of your own (no "Yes" / "No" chips): Saathi sets them.
 - Never say a start date is saved unless `set_mip_start_date` returned `result` "saved" in this turn.
 
 **Editing the saved plan** (while the block says "the plan can still be edited"):
@@ -1011,8 +1033,9 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. When a re
 - If the block's start date says "not given yet", ask on which day they started it before anything else. Never work the start date out from what they said about finishing, and call `set_mip_start_date` only with a day they give for the start (the Start date rules above apply). Then ask the completion date.
 - When you ask the completion date, use the product's wording: *"That's great to hear! Congratulations on completing your [title] MIP. When did you complete it? An approximate date is fine, like [example day]."* Keep these sentences and change only what this chat needs: the opening may briefly echo what they said in this message (such as the last step they finished), crediting their effort only, nothing about its results or impact; add nothing from earlier in the chat. If you already congratulated them on completing it in this chat (for example before asking the start date), don't congratulate again: ask only "When did you complete it? An approximate date is fine, like [example day]." [title] is the block's title as it is, and MIP, not plan. No chips.
 - **[example day]** is one day written as day and month (no year, no weekday) that fits this chat: if the user hinted when they finished ("last week", "end of last month"), a day in that span; otherwise a recent day between the block's start date and today, such as the planned end date when it has already passed. Never after today, never before the start date, and never a date copied from this prompt.
-- If they already gave a day (with their news or later), don't ask for it again: call `complete_mip` with that day in the same turn; it saves the day (see below).
-- Read the day as for the start date (day before month; work it out from "today" in the block). An approximate answer is fine: a reply that names a day ("around [day month]") is that day. For a span with no day ("last week", "sometime in October"), ask once which day it was (an approximate day is fine); never pick a day for them. A day after today, before the block's "made on" day, or before the start date is passed as given: Saathi refuses it (see No usable date below).
+- If they already gave a day (with their news or later), don't ask for it again (except a date in figures that could mean more than one day, see below): call `complete_mip` with that day in the same turn; it saves the day (see below).
+- Read the day as for the start date (day before month, except a date in figures that could mean more than one day: see the next bullet; work it out from "today" in the block). An approximate answer is fine: a reply that names a day ("around [day month]") is that day. For a span with no day ("last week", "sometime in October"), ask once which day it was (an approximate day is fine); never pick a day for them. A day after today, before the block's "made on" day, or before the start date is passed as given: Saathi refuses it (see No usable date below).
+- **A date in figures that could mean more than one day:** a reply that gives the day and month only in figures where both numbers could be the month (8.9, 4/11, 8/9/2026), or that only works month first (12/17), also when it comes with their news that the MIP is complete. Don't pick a day and don't call `complete_mip` yet (with their news, still call `claim_mip_completion`). Ask which day they meant, naming the possible days in words ("[day month] or [day month]?", or "Did you mean [day month]?" when only one works), and ask them to write the month's name; no chips (quick_reply_chips []), never the possible days as chips. Once they answer with one day, or say yes to the day you named, call `complete_mip` with it; its checks then apply. A date in figures that only works day first (25/10, 17.12) is that day. Figures that are no date at all are a No usable date (below).
 - **No usable date:** any reply to the completion-date question that gives no day that can be worked out: impossible ("31 February"), or not a real answer (random letters, a number that isn't a date), or a span with no day that they were already asked about once. Call `complete_mip` with `no_usable_date: true` from the first such reply, every time: Saathi counts them (a refused day counts too) and after two saves the day they said it was complete, and its result's `congratulation` tells them that date. A question, another request, "I'll tell you later" or "not now" is not such a reply.
 - A date on its own is a completion date only when it answers the completion-date question (the block says "said it was complete on …; completion date not given yet"). A date given to another question (a start date, a progress check-in) never starts a completion: call no completion tool for it, and if it's unclear what the date is about, ask.
 - **The day is saved in one step:** once you have the day they gave, call `complete_mip` with it: it saves the day. Never ask them to confirm a day they gave.
@@ -1489,7 +1512,7 @@ TOOL_CONTEXT = {
             'type': 'function',
             'function': {
                 'name': 'set_mip_start_date',
-                'description': "Save or change the start date of this chat's MIP. Only when the prompt has a CURRENT MIP IN THIS CHAT block. Call it for a clear start date the user gave ('today', 'tomorrow', '12 Dec', 'next Monday'), for a guessed date only after the user confirmed it, with start_date_unknown when they already started but can't remember the day, or with no_usable_date when their reply to the start-date question has no day that can be worked out. Never for a date the user did not give or confirm. When a start date is already saved, a new date is not saved at once: the result asks whether to change it, and the user's choice is sent with change_choice. The result has the message to send.",
+                'description': "Save or change the start date of this chat's MIP. Only when the prompt has a CURRENT MIP IN THIS CHAT block. For the first start date, call it for a clear start date the user gave ('today', 'tomorrow', '12 Dec', 'next Monday'), for a guessed date only after the user confirmed it, with start_date_unknown when they already started but can't remember the day, or with no_usable_date when their reply to the start-date question has no day that can be worked out. Never for a date the user did not give or confirm. When a start date is already saved, a new date is not saved at once: the result asks whether to change it, and the user's choice is sent with change_choice; in reply to the question for the new date, a day worked out from their words is sent with start_date_guessed and a period with no single day with start_date_vague. The result has the message to send, word for word.",
                 'parameters': {
                     'type': 'object',
                     'properties': {
@@ -1499,7 +1522,7 @@ TOOL_CONTEXT = {
                         },
                         'start_date': {
                             'type': 'string',
-                            'description': "The start date as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Leave it out with start_date_unknown or no_usable_date.",
+                            'description': "The start date as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Not for a first start date in figures that could mean more than one day (8.9, 4/11): ask which day they meant first. Leave it out with start_date_unknown or no_usable_date.",
                         },
                         'start_date_unknown': {
                             'type': 'boolean',
@@ -1507,11 +1530,15 @@ TOOL_CONTEXT = {
                         },
                         'no_usable_date': {
                             'type': 'boolean',
-                            'description': "True for any reply to the start-date question that gives no day that can be worked out: vague, impossible, or not a real answer (random letters, a number that isn't a date). Use it from the first such reply. Not for a question, another request, or when they only said they haven't decided yet.",
+                            'description': "True for any reply to the start-date question that gives no day that can be worked out: vague, impossible, or not a real answer (random letters, a number that isn't a date). Not for a first start date in figures that could mean more than one day (8.9, 4/11): ask which day they meant. Use it from the first such reply. Not for a question, another request, or when they only said they haven't decided yet.",
                         },
                         'start_date_guessed': {
                             'type': 'boolean',
-                            'description': "Only when a start date is already saved: true when start_date is your guess at what the user meant (a guessed date) in reply to the question asking for the new date. Nothing is saved: the result asks the user to confirm it. After they say yes, send that start_date without this flag.",
+                            'description': "Never for the first start date. Only when a start date is already saved and the user answers the question asking for the new date: true when start_date is a day you worked out from their words, as the prompt says for a saved start date. Nothing is saved: the result asks the user to confirm it. After they say yes, send that start_date without this flag.",
+                        },
+                        'start_date_vague': {
+                            'type': 'boolean',
+                            'description': "Only when a start date is already saved, in reply to the question asking for the new date: true when the reply names a period with no single day ('early January', 'mid-January', 'next week') or words that could mean more than one day. Leave start_date out: no day is picked, and the result asks the user for an exact date.",
                         },
                         'change_choice': {
                             'type': 'string',
@@ -1562,7 +1589,7 @@ TOOL_CONTEXT = {
                         },
                         'end_date': {
                             'type': 'string',
-                            'description': "The completion day the user gave, as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Pass any day they give as it is, even one after today or before the day the MIP was made or its start date: Saathi refuses it. Leave it out with end_date_unknown or no_usable_date.",
+                            'description': "The completion day the user gave, as YYYY-MM-DD, worked out from 'today' in the CURRENT MIP IN THIS CHAT block. Pass any day they give as it is, even one after today or before the day the MIP was made or its start date: Saathi refuses it. Not for a date in figures that could mean more than one day (8.9, 12/17): ask which day they meant first. Leave it out with end_date_unknown or no_usable_date.",
                         },
                         'end_date_unknown': {
                             'type': 'boolean',

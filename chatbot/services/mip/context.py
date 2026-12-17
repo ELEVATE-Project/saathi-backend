@@ -16,13 +16,14 @@ from django.utils import timezone
 
 from chatbot.constants.constants import (
     LOGGER_NAME, MIP_CONTEXT_COMPLETED_DATES_LINE, MIP_CONTEXT_REPORT_NOT_YET_LINE,
-    MIP_CONTEXT_START_DATE_QUESTION_LINE, MIP_START_DATE_MAX_INVALID_ATTEMPTS, MIP_STEP_ACTION, MIP_STEP_STATUS,
-    MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
+    MIP_CONTEXT_START_DATE_CHANGE_REQUEST, MIP_CONTEXT_START_DATE_QUESTION_LINE, MIP_START_DATE_MAX_INVALID_ATTEMPTS,
+    MIP_STEP_ACTION, MIP_STEP_STATUS, MIP_STEP_STATUS_COMPLETED, MIP_STEP_WEEK, RETRIEVED_CONTENT_TAG_PATTERN,
 )
 from chatbot.models import Mip
 from chatbot.models.enums import MipStatus
 from chatbot.services.mip.check_in_messages import _STATUS_TEXT, _details, _relative, previous_check_ins
 from chatbot.services.mip.common import created_day, format_day
+from chatbot.services.mip.tools import start_date_question_line
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -69,6 +70,10 @@ def _mip_lines(mip, today):
         lines.append(f'- start date: {_day(mip.start_date)}, {_relative(mip.start_date, today)}')
         if mip.status != MipStatus.COMPLETED:
             lines.append(MIP_CONTEXT_START_DATE_QUESTION_LINE)
+            # Which saved-date question is open right now (read from the same markers set_mip_start_date reads); with
+            # none open, the line that sends a typed change request to the tool first.
+            open_question = start_date_question_line(mip.chat_session.session, mip)
+            lines.append(open_question or MIP_CONTEXT_START_DATE_CHANGE_REQUEST)
     else:
         left = max(MIP_START_DATE_MAX_INVALID_ATTEMPTS - mip.start_date_invalid_attempts, 0)
         lines.append(f'- start date: not given yet ({left} more replies with no usable date, then the creation '
