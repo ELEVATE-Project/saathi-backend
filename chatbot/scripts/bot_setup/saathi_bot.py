@@ -81,8 +81,7 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     without respond_to_user (seen after web search) gets one follow-up call
     for its chips.
 14. Objective chips (CONTEXT, Stage 2): exactly "Objective 1/2/3" and
-    "More options", no paraphrase. "More options" shows only Objectives 4–6,
-    chips "Objective 4/5/6", with no further "More options".
+    "More options", no paraphrase. "More options" shows all six (NOTE 51).
 15. Web search wording (CONTEXT): "the web search tool" instead of the
     `web_search` name, which the model did not match to the tool OpenRouter
     offers. Rules and line A/B unchanged.
@@ -271,6 +270,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     title is the challenge only. With a saved MIP in the chat (an edit or
     a download again), the saved title is passed as it is, so a title
     saved earlier keeps its school name. Other tools unchanged.
+51. "More options" (CONTEXT, Stage 2): one message, opened with "Here are
+    all 6 options:", with Objectives 1–3 as first shown plus three new
+    ones (4–6), chips "Objective 1" to
+    "Objective 6", no further "More options", as on PROD. Other stages
+    unchanged.
 """
 
 import copy
@@ -735,10 +739,11 @@ Only after this checklist is answered: write the objectives.
 - Call `respond_to_user` with exactly these chips: **"Objective 1"**, **"Objective 2"**, **"Objective 3"**, **"More options"**. Use the bare number only: never add the objective's focus or any other words to these chips.
 
 **If user asks for more objective options:**
-- Generate 3 new objectives, distinct from Objective 1, 2 and 3. Present only the new ones, numbered **Objective 4**, **Objective 5**, **Objective 6**. Do not repeat Objective 1, 2 or 3 in this message — they are still above in the chat.
-- Open with one short line such as *"Here are 3 more options:"*. Close by asking which objective fits best, and say the user can also pick one of the first three. Do not offer more options — 6 is the maximum.
+**Step 1 — before generating anything new:** Scroll back through the conversation and copy the original 3 objectives exactly as they were presented, word for word. Write them out as Objective 1, Objective 2, Objective 3. Do not reword, shorten or reorder them.
+**Step 2 — then generate 3 new ones:** distinct from Objective 1, 2 and 3. Add them as Objective 4, Objective 5, Objective 6 below them.
+**Step 3 — present all 6 in one message.** The list must start with Objective 1 and end with Objective 6. Never start the list at Objective 4. Open with exactly *"Here are all six options:"*. Never say "here are 3 more". Close by asking which objective fits best. Do not offer more options — 6 is the maximum.
 - **Do not re-show the disclosure message here if it already fired earlier for this MIP.**
-- Call `respond_to_user` with exactly these chips: **"Objective 4"**, **"Objective 5"**, **"Objective 6"**. No "More options" chip.
+- Call `respond_to_user` with exactly these chips: **"Objective 1"**, **"Objective 2"**, **"Objective 3"**, **"Objective 4"**, **"Objective 5"**, **"Objective 6"**. Use the bare number only. No "More options" chip.
 
 - **Do not** ask the user what kind of objective they want before generating. Just generate and present.
 - **Do not** generate more than 6 objectives total. If the user asks for more options after 6 have already been shown, respond: *"I've shared all 6 options above. If none of these feel right, you can write your own objective and I'll use that."*
