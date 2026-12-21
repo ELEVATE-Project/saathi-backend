@@ -188,7 +188,8 @@ MIP_DURATION_PLUS_JOIN_RE = re.compile(r'[\s,]*(?:plus|\+)\s*', re.IGNORECASE)
 MIP_BARE_NUMBER_RE = re.compile(r'^\s*(\d+)\s*$')
 MIP_NUMBER_RE = re.compile(r'\d+')
 # A plan label at the start of a MIP title ("Improvement Plan — ", "Micro-Improvement Plan: ", "MIP for "),
-# removed before the title is saved; the rest is "[challenge], [school or organisation]".
+# removed before the title is saved; the rest is the challenge (titles saved before saathi_bot.py NOTE 50 also
+# name the school or organisation).
 MIP_TITLE_LABEL_RE = re.compile(
     r'^\s*(?:(?:micro[\s-]*)?improvement\s+plan|mip)(?:\s*[—–:|-]\s*|\s+(?:for|on)\s+|\s*$)',
     re.IGNORECASE,

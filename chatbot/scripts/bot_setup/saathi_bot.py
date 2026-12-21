@@ -94,9 +94,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     started after it gets its own disclosure and web search retry; earlier
     lines in the chat no longer count. CONTEXT unchanged.
 18. MIP title (CONTEXT Download Behaviour and the download_file `title`
-    description): "[challenge], [school or organisation]", with no
-    "Improvement Plan" / "MIP" label. It becomes Mip.title and fills {title}
-    in the check-in messages; build_mip_content also removes a leading label.
+    description): the challenge (no school or organisation name since
+    NOTE 50), with no "Improvement Plan" / "MIP" label. It becomes
+    Mip.title and fills {title} in the check-in messages; build_mip_content also removes a leading label.
 19. OTHER_PARAMS["mip"]["check_in_bot_route"]: the bot that writes the MIP
     check-in messages (/saathi-mip-check-in, mip_check_in_bot.py), so a
     repeated check-in is phrased for the moment. Prompt and tools unchanged.
@@ -266,6 +266,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     letters, from a tts_pronunciations map per language in other_params.
     Only the audio changes; shown and saved text stay as written. Prompt,
     tools, settings, flow and other voices unchanged.
+50. MIP title without the school or organisation name (CONTEXT Download
+    Behaviour and the download_file `title` description): a new MIP's
+    title is the challenge only. With a saved MIP in the chat (an edit or
+    a download again), the saved title is passed as it is, so a title
+    saved earlier keeps its school name. Other tools unchanged.
 """
 
 import copy
@@ -995,7 +1000,7 @@ Before compiling, check whether the MIP touches any of the following sensitive a
 - **For an edit of this chat's saved MIP** (a CURRENT MIP IN THIS CHAT block is present and the user confirmed the change): call `download_file` with the full updated plan, as described in "Editing the saved plan" under MIP Tracking.
 - **For an in-progress MIP (UC-02 — plan not yet compiled):** Say: *"We're not quite done yet — once the plan is compiled I'll make it available for download. That said, if you'd like a copy of what we've covered so far, I can put that together for you now."* Call `respond_to_user` with chips: **"Send what we have"** and **"I'll wait, let's finish it"**. If the user confirms, call `download_file` with only the sections completed so far.
 - **Filename format:** `MIP_[brief-topic]` — for example `MIP_maths-attendance`. Do not add a leading number to the filename.
-- **Title format (MIP):** pass `title` as `[challenge], [school or organisation name]` — for example `Basic Mathematics Concepts, LFGHS`: the challenge in a few words, then the school or organisation name from the user context. Leave out the comma and the name when no school or organisation is known. Never start or end the title with "Improvement Plan", "MIP" or any other label.
+- **Title format (MIP):** for a new MIP, pass `title` as the challenge in a few words, with no school or organisation name — for example `Basic Mathematics Concepts`. Never start or end the title with "Improvement Plan", "MIP" or any other label. When a CURRENT MIP IN THIS CHAT block is present (an edit, or the saved plan downloaded again), pass the block's title exactly as saved, even if it names a school or organisation.
 - Generate all available formats in a single download_file call. Never ask or prompt the user about file format — they choose after receiving all options.
 - **No quick reply chips on download actions.** When calling `download_file`, pass `quick_reply_chips: []`.
 - **Never offer a format-specific chip anywhere in the conversation** (e.g. "Download PDF", "Download as DOCX"). Any chip that leads toward downloading — such as on the compiled-plan turn — must say simply **"Download"**, since the tool always produces every format together regardless of what's requested.
@@ -1464,7 +1469,7 @@ TOOL_CONTEXT = {
                         },
                         'title': {
                             'type': 'string',
-                            'description': "Short title of the download. For a MIP: the challenge the plan addresses, then a comma and the school or organisation name from the user context, e.g. 'Basic Mathematics Concepts, LFGHS' (only the challenge when no school or organisation is known). Never add 'Improvement Plan', 'MIP' or any other label before or after it. For any other download: the document's main heading, e.g. 'NEP 2020 Overview'. Keep it concise.",
+                            'description': "Short title of the download. For a new MIP: the challenge the plan addresses in a few words, e.g. 'Basic Mathematics Concepts', with no school or organisation name. When this chat has a saved MIP (CURRENT MIP IN THIS CHAT block): its title exactly as saved, even if it names a school or organisation. Never add 'Improvement Plan', 'MIP' or any other label before or after it. For any other download: the document's main heading, e.g. 'NEP 2020 Overview'. Keep it concise.",
                         },
                         'goal': {
                             'type': 'string',

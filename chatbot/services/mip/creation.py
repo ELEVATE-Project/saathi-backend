@@ -19,7 +19,8 @@ unset). The plan
 is stored in English, from the LLM's original tool arguments, the same
 internal language as CompanyChat.message; MipDetails.language records the
 chat language, and the rendered files are in that language.
-Mip.title is the tool's `title` ("[challenge], [school or organisation]") with
+Mip.title is the tool's `title` (the challenge; MIPs saved before NOTE 50 of saathi_bot.py also name the
+school or organisation) with
 any leading plan label such as "Improvement Plan — " removed; the goal when empty.
 
 The first question is set in the same save (BE-03b): the check-in engine picks the flow's
@@ -172,8 +173,8 @@ def _text(value):
 
 def _clean_title(title):
     """
-    The MIP title without a leading plan label: "Improvement Plan — Basic Mathematics Concepts, LFGHS"
-    -> "Basic Mathematics Concepts, LFGHS". None when nothing is left (the caller then uses the goal).
+    The MIP title without a leading plan label: "Improvement Plan — Basic Mathematics Concepts"
+    -> "Basic Mathematics Concepts". None when nothing is left (the caller then uses the goal).
     """
     if not title:
         return None
