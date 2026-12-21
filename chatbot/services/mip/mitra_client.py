@@ -5,7 +5,8 @@ Every Mitra call goes through this module:
 - create_session(token, context, language, return_url): POST the session API, returns Mitra's session id.
   Every call makes a new session, and a POST retried after a timeout can make a second one, so this
   module never retries; the caller decides.
-- get_session(token, session): GET the session's progress, returns Mitra's JSON as is (the caller maps it).
+- get_session(token, session, timeout=None): GET the session's progress, returns Mitra's JSON as is (the caller
+  maps it). `timeout` (seconds) replaces MITRA_TIMEOUT_SECONDS for this call, e.g. a shorter one on chat open.
 - build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
 - require_configured(token): raises MitraNotConfigured unless all three calls above could be made.
 
@@ -107,13 +108,14 @@ def create_session(token, context, language, return_url):
     return session
 
 
-def get_session(token, session):
-    """Mitra's progress for one session (session_status, story, ...), as Mitra sends it."""
+def get_session(token, session, timeout=None):
+    """Mitra's progress for one session (session_status, story, ...), as Mitra sends it. `timeout` in seconds,
+    default MITRA_TIMEOUT_SECONDS."""
     _require(token, 'MITRA_API_BASE_URL')
     if not session:
         raise ValueError('session is required')
     url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_SESSION_API_PATH, quote(str(session), safe=''))
-    data, elapsed_ms = _call('GET', url, token, 200, f'get_session {session}')
+    data, elapsed_ms = _call('GET', url, token, 200, f'get_session {session}', timeout=timeout)
     logger.info('[mitra] get_session %s: HTTP 200 in %dms', session, elapsed_ms)
     return data
 
@@ -146,15 +148,16 @@ def _require(token, *setting_names):
         raise MitraNotConfigured('No user token for Mitra')
 
 
-def _call(method, url, token, expected_status, label, json=None):
+def _call(method, url, token, expected_status, label, json=None, timeout=None):
     """One request to Mitra: (the parsed JSON object, elapsed ms), or a MitraError. The caller logs success.
+    `timeout` in seconds (for the connect and for the answer each); None or 0 means MITRA_TIMEOUT_SECONDS.
     Redirects are not followed, since requests would carry the x-auth-token header to whatever host a
     redirect names."""
     label = f'[mitra] {label}'
     started = time.monotonic()
     try:
         response = requests.request(
-            method, url, json=json, timeout=settings.MITRA_TIMEOUT_SECONDS, allow_redirects=False,
+            method, url, json=json, timeout=timeout or settings.MITRA_TIMEOUT_SECONDS, allow_redirects=False,
             headers={TOKEN_HEADER: token, 'Accept': 'application/json'},
         )
     except requests.ConnectTimeout:  # nothing was sent, unlike a read timeout

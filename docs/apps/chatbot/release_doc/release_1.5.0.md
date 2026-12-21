@@ -136,6 +136,29 @@
     reminders stop. The user can still ask for the report later. A generated report is never declined.
   - **Prompt:** every report rule is in one section of the Saathi prompt, between `<!-- CELEBRATORY REPORT (MITRA):
     START … -->` and `<!-- … END -->`. "Later" or a bare "No" gets a short reply with no tool.
+- **Report kept up to date from Mitra** (`chatbot/services/mip/story_sync.py`). Mitra never calls Saathi, so
+  Saathi reads the user's Mitra session (Mitra's `GET`, with the user's own login token) whenever the user loads a
+  chat's history: `GET /api/companychat/?session=…`, first page, the caller's own chat, both with and without
+  `mip_check_ins=socket`. The sync runs before the page and the check-in answer are read, so:
+  - A finished report (`story.stage` COMPLETED) makes the `MipStory` `GENERATED` with its text, files and language,
+    and the report reminders stop (`mip_check_in_due` is false in that same answer).
+  - Once the report has a PDF, one report card is posted in the chat: a bot message with
+    `extra_content.download {pdf_url, docx_url?, file_name}`, `mip_ids`, `mip_report {mip_id}` and `mip_indicator`.
+    It is on the page that load returns, and `latest_message_id` points at it.
+  - An edit in Mitra (a newer `story.updated_at`, or a new PDF) replaces the saved text and files; when the links
+    change, the card is updated in place and one "report updated" message follows it.
+  - Only COMPLETED MIPs whose story has a Mitra session, and only while the company's report switch is on. A chat
+    without one costs two small database queries (ownership and the MIP lookup) and no Mitra call.
+  - Not while the chat's newest message is under 5 s old: that load is the frontend's reload right after a reply,
+    which takes the newest bot row for the reply, so a card posted then would be mistaken for it. A return from
+    Mitra always comes later, so it syncs.
+  - A report card posted on a chat open makes the chat "not quiet" for that open, so another MIP's due check-in in
+    the same chat (only with more than one MIP per chat) comes at the next open after 5 minutes.
+  - At most one Mitra call per MIP every 10 s (the frontend reloads the history after each reply), and a 2 s Mitra
+    timeout on this path (`MITRA_TIMEOUT_SECONDS` still applies to opening the report). A slow or failing Mitra,
+    or a cache error, changes nothing and never stops the history from loading; the next load tries again.
+  - Nothing in Celery or on the WebSocket calls Mitra, and the token is never stored or logged.
+  - No response shape changes: the page can just hold the new card or "updated" message.
 - No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
   its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
@@ -262,9 +285,12 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
   (Company bots → the bot → `other_params`). When it is off, the report check-ins of that
   company are held back (they stay due and are sent once it is back on). The open-story endpoint
   reads the same switch (`common.get_story_provider`; off: 409 `STORY_NOT_AVAILABLE`), and so do the
-  report offer at completion and `start_mip_story` (off: no offer and no button; a decline still works). The report check-ins are sent only when both this
+  report offer at completion and `start_mip_story` (off: no offer and no button; a decline still works), and the
+  report sync when a chat loads (off: Mitra isn't called). The report check-ins are sent only when both this
   and `MIP_SEND_STORY_CHECK_INS` are on. **`sync_saathi_bot` sets it back to `MITRA` on every run**,
   so switch it off again after a sync.
+- **Redis cache**: the report sync's throttle uses the existing Django cache (`CACHES`, Redis database 1); no
+  new setting.
 - **Secrets, services, systemd units**: unchanged.
 
 ---

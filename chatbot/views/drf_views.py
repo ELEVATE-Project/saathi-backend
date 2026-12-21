@@ -22,6 +22,7 @@ from chatbot.serializer.base_serializer import ChatSessionSerializer
 from chatbot.services.chat_bot_access import chat_bots
 from chatbot.services.mip.due_check_ins import chat_was_quiet, has_due_check_in, send_due_check_ins
 from chatbot.services.mip.indicator import annotate_mip_tag
+from chatbot.services.mip.story_sync import sync_chat_stories
 from chatbot.serializer.company_serializer import (
     CompanyBotSerializer, BotVernacularSerializer,
     FlowLanguagesSerializer, FlowConnectionInfoSerializer
@@ -111,6 +112,8 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
         return super().get_queryset().order_by('created_at')
 
     def list(self, request, *args, **kwargs):
+        # The report sync comes first, so its card and the check-in decision below see the synced report.
+        self._sync_mip_stories(request)
         if request.query_params.get(CHAT_HISTORY_CHECK_INS_PARAM) == CHAT_HISTORY_CHECK_INS_SOCKET:
             response = super().list(request, *args, **kwargs)
             if isinstance(response.data, dict):
@@ -160,6 +163,23 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
             logger.exception('[mip] checking for due check-ins in chat %s failed while loading its history',
                              session_id)
         return hint
+
+    def _sync_mip_stories(self, request):
+        """
+        When the frontend loads a chat's history (first page, either branch of list), bring the chat's celebratory
+        reports up to date with Mitra first (services/mip/story_sync.sync_chat_stories), with the caller's login
+        token: Mitra never calls Saathi, and only a request of the user carries their token. A new report card or
+        "updated" line is then on the page returned, and a finished report has no reminder due. Only for the
+        caller's own chat; a slow or failing Mitra, or any error here, never stops the history from loading.
+        """
+        session_id = self._first_page_session(request)
+        if not session_id:
+            return
+        try:
+            if self.owned_sessions().filter(session=session_id).exists():
+                sync_chat_stories(session_id, request.user.user_id, request.auth)
+        except Exception:
+            logger.exception('[mip] syncing the reports of chat %s failed while loading its history', session_id)
 
     def _send_due_mip_check_ins(self, request):
         """

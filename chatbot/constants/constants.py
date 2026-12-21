@@ -657,6 +657,11 @@ MIP_STORY_SYNC_ERROR_NOT_FOUND = 'NOT_FOUND'             # Mitra 404: no such se
 MIP_STORY_SYNC_ERROR_UNAVAILABLE = 'UNAVAILABLE'         # timeout, no connection, 5xx or another 4xx
 MIP_STORY_SYNC_ERROR_BAD_RESPONSE = 'BAD_RESPONSE'       # Mitra answered, but not in the agreed shape
 MIP_STORY_SYNC_ERROR_DATABASE = 'DATABASE_ERROR'         # saving failed; everything was rolled back
+# The sync when a chat's history loads (story_sync.sync_chat_stories).
+MIP_STORY_SYNC_TIMEOUT_SECONDS = 2      # Mitra's GET on chat open; the frontend's "is a check-in due?" call waits 3 s
+MIP_STORY_SYNC_THROTTLE_SECONDS = 10    # at most one Mitra GET per MIP in this time (the history loads after each reply)
+MIP_STORY_SYNC_CACHE_PREFIX = 'mip:story_sync:'   # + the MIP id; the throttle's cache key
+MIP_STORY_SYNC_QUIET_SECONDS = 5       # no sync while the chat's newest message is younger: the reload after a reply
 # start_mip_story's "result" values.
 MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
 MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP

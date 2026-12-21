@@ -3,6 +3,16 @@ Bringing a MIP's celebratory report in from Mitra. Mitra never calls Saathi, so 
 (mitra_client.get_session, with the user's own login token) while the user is active; the chat-history API calls
 sync_story when a chat opens, before the history and its due check-in are read.
 
+sync_chat_stories(session_id, user_id, token) is what the chat-history API calls (first page of the caller's own
+chat). It picks the chat's MIPs that can have a report in Mitra (COMPLETED, story with a Mitra session, the company's
+report switch on) and syncs each one, at most once per MIP every MIP_STORY_SYNC_THROTTLE_SECONDS (a Redis cache key
+holding only the MIP id; the frontend reloads the history after each reply) and with a short Mitra timeout
+(MIP_STORY_SYNC_TIMEOUT_SECONDS), so that a slow Mitra delays the history by little. Not while the chat's newest
+message is under MIP_STORY_SYNC_QUIET_SECONDS old: that load is the frontend's reload right after a reply, which
+takes the newest bot row for the reply, so a report card posted then would be mistaken for it (and Mitra needn't be
+asked mid-conversation; a return from Mitra always comes later). Without a token or Mitra's host, or when the
+throttle's cache fails, Mitra isn't called. Never raises.
+
 sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the chat up to date:
 - Only the MIP's owner (is_session_owner, before the call and again under the lock), and only a story that has a
   Mitra session (made by the open-story endpoint, story_open.py). Without one, Mitra isn't called.
@@ -30,8 +40,11 @@ sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the c
   error code (the next chat opening tries again). Never logged: the token and the file URLs.
 """
 import logging
+from datetime import timedelta
 from typing import NamedTuple
 
+from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, transaction
 from django.utils import timezone
@@ -46,15 +59,17 @@ from chatbot.constants.constants import (
     MIP_STORY_SYNC_ERROR_DATABASE, MIP_STORY_SYNC_ERROR_FORBIDDEN, MIP_STORY_SYNC_ERROR_MIP_NOT_FOUND,
     MIP_STORY_SYNC_ERROR_NOT_CONFIGURED, MIP_STORY_SYNC_ERROR_NOT_FOUND, MIP_STORY_SYNC_ERROR_UNAUTHORIZED,
     MIP_STORY_SYNC_ERROR_UNAVAILABLE, MIP_STORY_SYNC_GENERATED, MIP_STORY_SYNC_IN_PROGRESS, MIP_STORY_SYNC_NONE,
-    MIP_STORY_SYNC_PREPARING, MIP_STORY_SYNC_UPDATED, MIP_STORY_URL_PREFIXES, MIP_TAG_STORY_GENERATED,
+    MIP_STORY_SYNC_CACHE_PREFIX, MIP_STORY_SYNC_PREPARING, MIP_STORY_SYNC_QUIET_SECONDS,
+    MIP_STORY_SYNC_THROTTLE_SECONDS, MIP_STORY_SYNC_TIMEOUT_SECONDS, MIP_STORY_SYNC_UPDATED, MIP_STORY_URL_PREFIXES,
+    MIP_TAG_STORY_GENERATED,
     MITRA_MEDIA_TYPE_DOCX, MITRA_MEDIA_TYPE_PDF, MITRA_SESSION_STATUS_COMPLETED, MITRA_STORY_STAGE_COMPLETED,
     MITRA_STORY_STAGE_PENDING,
 )
 from chatbot.constants.messages import MIP_MSG_STORY_READY, MIP_MSG_STORY_UPDATED, MIP_STORY_REPORT_FILE_NAME
-from chatbot.models import ChatStatus, CompanyChat, Mip, MipStory
+from chatbot.models import ChatStatus, CompanyChat, Mip, MipStory, Profile
 from chatbot.models.enums import MipStatus, MipStoryProvider, MipStoryStatus
 from chatbot.services.mip import check_in_engine
-from chatbot.services.mip.common import SCHEDULE_FIELDS, locked_mip
+from chatbot.services.mip.common import SCHEDULE_FIELDS, get_story_provider, locked_mip
 from chatbot.services.mip.indicator import mip_indicator_extra
 from chatbot.services.mip.mitra_client import (
     MitraBadResponse, MitraClientError, MitraError, MitraNotConfigured, MitraNotFound, MitraUnauthorized, get_session,
@@ -93,17 +108,72 @@ class MitraStory(NamedTuple):
     docx: str | None
 
 
-def sync_story(mip_id, profile, token):
-    """Bring `profile`'s report for MIP `mip_id` up to date with Mitra: a StorySyncResult. `token` is the caller's
-    login token."""
+def sync_chat_stories(session_id, user_id, token):
+    """
+    Sync the reports of chat `session_id`'s MIPs before its history is read: a list of the StorySyncResults of the
+    MIPs that were synced (empty when none was). `user_id` and `token` are the caller's (the token is their login
+    token, used only for Mitra's GET); the caller has checked that the chat is theirs, and sync_story checks again.
+    Skipped without a call to Mitra: no token or no Mitra host, a chat whose newest message is under
+    MIP_STORY_SYNC_QUIET_SECONDS old (a reply just came), a MIP that isn't the caller's or whose company has the
+    report switched off, or one synced in the last MIP_STORY_SYNC_THROTTLE_SECONDS (or the throttle's cache
+    failing). One MIP failing doesn't stop the others. Never raises.
+    """
+    if not token or not settings.MITRA_API_BASE_URL:
+        return []
     try:
-        return _sync(mip_id, profile, token)
+        mips = list(Mip.objects.select_related('chat_session__company_bot')
+                    .filter(chat_session__session=session_id, status=MipStatus.COMPLETED,
+                            story__provider=MipStoryProvider.MITRA, story__external_session_id__isnull=False)
+                    .exclude(story__external_session_id='').order_by('pk'))
+        if not mips or _just_written(session_id):
+            return []
+        profile = Profile.objects.only('id', 'userid').filter(userid=user_id).first()
+    except DatabaseError:
+        logger.exception('[mip] chat %s: finding the reports to sync failed; none synced', session_id)
+        return []
+    if profile is None:
+        return []
+    results = []
+    for mip in mips:
+        # Owner and switch first, so a MIP that won't be synced never takes the throttle's slot.
+        if (not is_session_owner(mip.chat_session, profile) or get_story_provider(mip.chat_session.company_bot) is None
+                or not _sync_slot_free(mip.pk)):
+            continue
+        try:
+            results.append(sync_story(mip.pk, profile, token, timeout=MIP_STORY_SYNC_TIMEOUT_SECONDS))
+        except Exception:
+            logger.exception('[mip] MIP %s: the report sync failed; the history loads without it', mip.pk)
+    return results
+
+
+def _just_written(session_id):
+    """True while the chat's newest message is under MIP_STORY_SYNC_QUIET_SECONDS old."""
+    newest = (CompanyChat.objects.filter(session=session_id)
+              .order_by('-created_at').values_list('created_at', flat=True).first())
+    return newest is not None and newest > timezone.now() - timedelta(seconds=MIP_STORY_SYNC_QUIET_SECONDS)
+
+
+def _sync_slot_free(mip_id):
+    """True, once per MIP_STORY_SYNC_THROTTLE_SECONDS for a MIP (an atomic cache add): Mitra may be called now.
+    False when it was called within that time, or the cache fails (then Mitra isn't called at all)."""
+    try:
+        return bool(cache.add(f'{MIP_STORY_SYNC_CACHE_PREFIX}{mip_id}', 1, MIP_STORY_SYNC_THROTTLE_SECONDS))
+    except Exception:
+        logger.exception('[mip] MIP %s: the report sync throttle (cache) failed; Mitra not called', mip_id)
+        return False
+
+
+def sync_story(mip_id, profile, token, timeout=None):
+    """Bring `profile`'s report for MIP `mip_id` up to date with Mitra: a StorySyncResult. `token` is the caller's
+    login token; `timeout` (seconds) limits Mitra's GET (default MITRA_TIMEOUT_SECONDS)."""
+    try:
+        return _sync(mip_id, profile, token, timeout)
     except DatabaseError:   # a read before the lock; the writes have their own handler
         logger.exception('[mip] MIP %s: reading the report for the sync failed; nothing changed', mip_id)
         return StorySyncResult(MIP_STORY_SYNC_NONE, error=MIP_STORY_SYNC_ERROR_DATABASE)
 
 
-def _sync(mip_id, profile, token):
+def _sync(mip_id, profile, token, timeout=None):
     mip = Mip.objects.select_related('chat_session', 'chat_session__company_bot').filter(pk=mip_id).first()
     if mip is None or not is_session_owner(mip.chat_session, profile):
         logger.info("[mip] MIP %s: report not synced: no such MIP, or not the caller's", mip_id)
@@ -114,7 +184,7 @@ def _sync(mip_id, profile, token):
 
     session = story.external_session_id
     try:
-        found = _read_mitra(get_session(token, session), session)
+        found = _read_mitra(get_session(token, session, timeout=timeout), session)
     except MitraError as error:
         code = _error_code(error)
         logger.warning('[mip] MIP %s: report not synced, session %s (%s, Mitra status %s)',
