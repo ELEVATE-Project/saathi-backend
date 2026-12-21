@@ -241,6 +241,8 @@ MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetail
 MIP_HISTORY_REASON_STORY_STARTED = 'user opened the report' # story_open.open_story, on Mip and MipStory
 MIP_HISTORY_REASON_STORY_DECLINED = 'user declined the report'   # story_chat.start_story (decline), on Mip and MipStory
 MIP_HISTORY_REASON_REPORT_OFFERED = 'report offered at completion'   # story_chat.record_offer: the first REPORT_REMINDER
+MIP_HISTORY_REASON_STORY_GENERATED = 'report generated in Mitra'   # story_sync.sync_story, on Mip and MipStory
+MIP_HISTORY_REASON_STORY_UPDATED = 'report updated in Mitra'       # story_sync.sync_story, on MipStory
 
 # ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
 # Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
@@ -624,6 +626,37 @@ MIP_STORY_CHIP_NO_THANKS = 'No, thanks'
 # complete_mip, read by common_handler (story_chat.apply_report_offer), which adds the text to the reply, tags the
 # saved row with the rule code and counts the ask; never sent to the client or saved.
 MIP_REPORT_OFFER_KEY = '_report_offer'
+
+# ── Story sync: Mitra's GET → MipStory and the report card (chatbot/services/mip/story_sync.py) ──
+# extra_content of the report card, the one chat message per MIP that holds the report's downloads:
+# {download, mip_ids, mip_report: {mip_id}, mip_indicator}. saathi-frontend shows it as the report card.
+MIP_REPORT_KEY = 'mip_report'
+MIP_REPORT_MIP_ID_KEY = 'mip_id'
+# MipStory.files key next to "pdf" / "docx": Mitra's story.updated_at for the saved story, compared with the next GET's.
+MIP_STORY_FILE_SOURCE_UPDATED_AT = 'source_updated_at'
+MIP_STORY_URL_PREFIXES = ('http://', 'https://')   # a file URL from Mitra is used only when it starts with one of these
+# Values in Mitra's GET response (plan/mitra-api-structure, get-session-details).
+MITRA_STORY_STAGE_PENDING = 'PENDING'
+MITRA_STORY_STAGE_COMPLETED = 'COMPLETED'   # the story is final (Mitra: use this, not session_status)
+MITRA_SESSION_STATUS_COMPLETED = 'COMPLETED'
+MITRA_MEDIA_TYPE_PDF = 'application/pdf'
+MITRA_MEDIA_TYPE_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+# sync_story's state: what Saathi knows about the report after the sync.
+MIP_STORY_SYNC_NONE = 'NONE'                 # no report started
+MIP_STORY_SYNC_DECLINED = 'DECLINED'
+MIP_STORY_SYNC_IN_PROGRESS = 'IN_PROGRESS'   # started; the story isn't final in Mitra
+MIP_STORY_SYNC_PREPARING = 'PREPARING'       # the Mitra chat is completed, the story isn't final yet
+MIP_STORY_SYNC_GENERATED = 'GENERATED'
+MIP_STORY_SYNC_UPDATED = 'UPDATED'           # generated, and changed in Mitra since the last sync
+# sync_story's error codes (nothing was changed).
+MIP_STORY_SYNC_ERROR_MIP_NOT_FOUND = 'MIP_NOT_FOUND'   # no such MIP, or not the caller's: Mitra isn't called
+MIP_STORY_SYNC_ERROR_NOT_CONFIGURED = 'NOT_CONFIGURED'   # a MITRA_* setting or the token is missing: no call made
+MIP_STORY_SYNC_ERROR_UNAUTHORIZED = 'UNAUTHORIZED'       # Mitra 401
+MIP_STORY_SYNC_ERROR_FORBIDDEN = 'FORBIDDEN'             # Mitra 403: the session is another user's
+MIP_STORY_SYNC_ERROR_NOT_FOUND = 'NOT_FOUND'             # Mitra 404: no such session
+MIP_STORY_SYNC_ERROR_UNAVAILABLE = 'UNAVAILABLE'         # timeout, no connection, 5xx or another 4xx
+MIP_STORY_SYNC_ERROR_BAD_RESPONSE = 'BAD_RESPONSE'       # Mitra answered, but not in the agreed shape
+MIP_STORY_SYNC_ERROR_DATABASE = 'DATABASE_ERROR'         # saving failed; everything was rolled back
 # start_mip_story's "result" values.
 MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
 MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP

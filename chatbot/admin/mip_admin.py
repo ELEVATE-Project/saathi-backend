@@ -42,7 +42,7 @@ from chatbot.constants.constants import (
     ADMIN_SAFE_LINK_PREFIXES, MIP_ADMIN_EXPORT_FILENAME, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_ADMIN_ADDED,
     MIP_HISTORY_REASON_ADMIN_EDITED, MIP_NEXT_CHECK_IN_FIELDS, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_SCHEDULE_INPUT_FIELDS, MIP_STEP_ACTION,
-    MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE, MIP_STORY_ELEMENT_TEXT,
+    MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE, MIP_STORY_ELEMENT_TEXT, MIP_STORY_FILE_SOURCE_UPDATED_AT,
 )
 from chatbot.constants.messages import (
     ADMIN_MSG_MIP_FILE_NOT_GENERATED, ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER, ADMIN_MSG_MIP_RULE_CHIPS,
@@ -85,12 +85,14 @@ def _admin_link(obj, label=None):
 def _file_links(files):
     """
     {"pdf": url, "docx": url} as links; an empty value (a file not rendered yet) is shown as "not generated",
-    and a value that isn't an http(s) URL as text.
+    and a value that isn't an http(s) URL as text. A report's Mitra time stamp (MipStory.files) isn't a file: left out.
     """
     if not isinstance(files, dict) or not files:
         return None
     parts = []
     for name, url in files.items():
+        if name == MIP_STORY_FILE_SOURCE_UPDATED_AT:
+            continue
         if isinstance(url, str) and url.startswith(ADMIN_SAFE_LINK_PREFIXES):
             parts.append(format_html('<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>',
                                      url, str(name).upper()))
@@ -419,7 +421,7 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
         'story_status': lambda mip: _related(mip, 'story', 'status') or '',
         'story_provider': lambda mip: _related(mip, 'story', 'provider') or '',
         'story_generated_at': lambda mip: _naive_local(_related(mip, 'story', 'generated_at')),
-        'story_pdf': lambda mip: (_related(mip, 'story', 'files') or {}).get(MIP_FILE_PDF, ''),
+        'story_pdf': lambda mip: (_related(mip, 'story', 'files') or {}).get(MIP_FILE_PDF) or '',
     }
 
     def get_queryset(self, request):

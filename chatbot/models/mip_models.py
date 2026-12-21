@@ -350,8 +350,9 @@ class MipStory(models.Model):
     """
     The celebratory report for a MIP, 1:1 with Mip (design 4.5). Provider-neutral:
     `provider` + `external_session_id` identify the external app (Mitra today) and
-    its own session. Locked once GENERATED. Its existence answers "does a report
-    already exist?". There is no "shown in chat" column by design.
+    its own session. Once GENERATED it stays GENERATED, but its text and files follow
+    edits made in the provider (services/mip/story_sync.py). Its existence answers "does a
+    report already exist?". There is no "shown in chat" column by design.
     """
     mip = models.OneToOneField(
         Mip,
