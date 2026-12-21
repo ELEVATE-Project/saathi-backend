@@ -3,7 +3,9 @@ from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import translate_and_send_message
+from chatbot.celery_tasks.handle_message import (
+    prepare_bot_message, send_bot_message, translate_and_send_message,
+)
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
     MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
@@ -12,7 +14,7 @@ from chatbot.constants.constants import (
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
-    WEB_SEARCH_TOOL_NAME,
+    WEB_SEARCH_TOOL_NAME, WS_CHAT_ID_KEY,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -1284,7 +1286,7 @@ class BaseResponseHandler(ABC):
                         extra_content.update(turn_extra or {})
                         extra_content = self._without_new_chat_chip(extra_content)
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
-                        save_in_company_db(
+                        saved_row = save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
@@ -1293,7 +1295,8 @@ class BaseResponseHandler(ABC):
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
                                          extra_content={k: v for k, v in extra_content.items()
-                                                        if k != '_respond_to_user_handled'} or None)
+                                                        if k != '_respond_to_user_handled'} or None,
+                                         chat_id=getattr(saved_row, 'id', None))
                         return content, extra_content, 'stop'
                     else:
                         # LLM generated no text — signal _handle_gateway_response to retry with correction.
@@ -1343,8 +1346,9 @@ class BaseResponseHandler(ABC):
             content = ''.join(accumulated_content)
             logger.info(f"[gateway] raw stream response: {content}")
             all_chunks = list(retrieved_chunks or []) + citation_chunks
+            saved_row = None
             if content:
-                save_in_company_db(
+                saved_row = save_in_company_db(
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
@@ -1353,7 +1357,8 @@ class BaseResponseHandler(ABC):
                 )
             sources = self._prepare_sources(all_chunks)
             extra_content = {**({'sources': sources} if sources else {}), **(turn_extra or {})} or None
-            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
+            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content,
+                             chat_id=getattr(saved_row, 'id', None))
             return content, extra_content, finish_reason or 'stop'
 
         except Exception as e:
@@ -1767,8 +1772,8 @@ class BaseResponseHandler(ABC):
         except Exception as e:
             logger.error(f'[_save_pending_text_conversion] failed: {e}')
 
-    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None):
-        """Send a chunk via channel layer to the WebSocket."""
+    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None, chat_id=None):
+        """Send a chunk via channel layer to the WebSocket. `chat_id` is the saved row of the message that ends here."""
         try:
             message_data = {
                 "type": "chat.message",
@@ -1782,6 +1787,8 @@ class BaseResponseHandler(ABC):
 
             if extra_content:
                 message_data["text"]["extra_content"] = extra_content
+            if chat_id is not None:
+                message_data["text"][WS_CHAT_ID_KEY] = chat_id
 
             async_to_sync(channel_layer.send)(channel_name, message_data)
 
@@ -1887,8 +1894,8 @@ class BaseResponseHandler(ABC):
 
     def save_message(self, session_id, profile_id, message, chunks,
                      status, translated_message, stage=None, other_params=None, bot_history_id=None):
-        """Save message to database"""
-        save_in_company_db(
+        """Save message to database; returns the saved row"""
+        return save_in_company_db(
             session_id=session_id,
             profile_id=profile_id,
             initiated_by='AI',
@@ -1914,6 +1921,14 @@ class BaseResponseHandler(ABC):
             extra_content=extra_content,
             is_bot_vernacular_message=is_bot_vernacular_message,
         )
+
+    def prepare_message(self, message, language, company_bot, extra_content=None, is_bot_vernacular_message=False):
+        """Translate without sending: (translated message or None, text to send, extra_content to send)"""
+        return prepare_bot_message(message, language, company_bot, extra_content, is_bot_vernacular_message)
+
+    def send_prepared(self, channel_name, text_to_send, step_number, extra_content=None, chat_id=None):
+        """Send a message made by prepare_message, with the id of its saved row"""
+        send_bot_message(channel_name, text_to_send, 'stop', step_number, extra_content, chat_id=chat_id)
 
     def get_chat_status(self, state_machine, company_bot):
         """Determine chat status based on state"""

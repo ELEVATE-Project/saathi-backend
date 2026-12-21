@@ -3,6 +3,9 @@ import io
 import re
 import wave
 
+from chatbot.constants.constants import (
+    TTS_PRONUNCIATIONS_KEY, TTS_PRONUNCIATION_TERM_MAX_LENGTH, TTS_PRONUNCIATION_VALUE_MAX_LENGTH,
+)
 from chatbot.constants.voice_provider_defaults import get_provider_defaults
 from chatbot.constants.provider_dispatch import (
     TTS_DISPATCH, STT_DISPATCH, TRANSLATE_DISPATCH, get_handler, NoDispatchHandlerError,
@@ -66,6 +69,72 @@ def strip_markdown_for_tts(text: str) -> str:
     text = re.sub(r'[ \t]{2,}', ' ', text)
 
     return text.strip()
+
+
+# A pronunciation term: ASCII letters and digits only, so a config entry can't widen what matches.
+_TTS_TERM_RE = re.compile(r'[A-Za-z0-9]+', re.ASCII)
+# A term counts only as a whole word. The edges look at Latin letters, digits and URL characters only
+# (Python's \b treats Indic letters as word characters, which would miss "MIPಯಲ್ಲಿ"):
+#   before: no letter, digit, _ @ . / or - (LFGHS_MIP, saathi-mip-summary, /mip, a@mip stay as they are);
+#   after: no letter, digit or _, and no "." followed by a letter or digit (MIPMAP, mip.example.com).
+# Indic letters, "-", spaces and sentence punctuation may follow: "MIP-இல்", "MIPಯಲ್ಲಿ", "MIP?" all match.
+_TTS_TERM_BEFORE = r'(?<![A-Za-z0-9_@./\-])'
+_TTS_TERM_AFTER = r'(?![A-Za-z0-9_])(?!\.[A-Za-z0-9])'
+
+
+def _usable_tts_pronunciations(mapping: dict) -> dict:
+    """The map's valid entries as {casefolded term: spoken form}. Invalid entries are skipped with a warning;
+    two terms equal except for case are both skipped, since it's unclear which one is meant."""
+    entries, ambiguous = {}, set()
+    for term, spoken in mapping.items():
+        if not (isinstance(term, str) and len(term) <= TTS_PRONUNCIATION_TERM_MAX_LENGTH
+                and _TTS_TERM_RE.fullmatch(term)):
+            logger.warning("TTS pronunciation skipped: term %r is not 1-%d ASCII letters or digits",
+                           term, TTS_PRONUNCIATION_TERM_MAX_LENGTH)
+            continue
+        if not (isinstance(spoken, str) and spoken.strip()
+                and len(spoken) <= TTS_PRONUNCIATION_VALUE_MAX_LENGTH):
+            logger.warning("TTS pronunciation skipped: spoken form for %r must be text of 1-%d characters",
+                           term, TTS_PRONUNCIATION_VALUE_MAX_LENGTH)
+            continue
+        key = term.casefold()
+        if key in entries or key in ambiguous:
+            logger.warning("TTS pronunciation skipped: term %r appears more than once (ignoring case)", term)
+            entries.pop(key, None)
+            ambiguous.add(key)
+            continue
+        entries[key] = spoken
+    return entries
+
+
+def apply_tts_pronunciations(text, voice_provider):
+    """The text to send to TTS with the voice's pronunciation terms replaced, e.g. "MIP" → "M I P".
+
+    The map is the voice's other_params[TTS_PRONUNCIATIONS_KEY] ({term: spoken form}). A term matches as a
+    whole word in any case ("MIP", "Mip", "mip"); the longest term wins ("MIPs" before "MIP"). All terms are
+    replaced in one pass, so a spoken form is never replaced again. Returns a new string: the caller's text,
+    the shown message and the saved chat stay as written. With no map, or on any error, the text is returned
+    unchanged.
+    """
+    try:
+        params = getattr(voice_provider, 'other_params', None)
+        mapping = params.get(TTS_PRONUNCIATIONS_KEY) if isinstance(params, dict) else None
+        if not text or not isinstance(mapping, dict) or not mapping:
+            return text
+        entries = _usable_tts_pronunciations(mapping)
+        if not entries:
+            return text
+        terms = sorted(entries, key=lambda term: (-len(term), term))
+        # re.ASCII: case-insensitive matching stays within ASCII (no "ſ" matching "s").
+        pattern = re.compile(
+            _TTS_TERM_BEFORE + '(?:' + '|'.join(re.escape(term) for term in terms) + ')' + _TTS_TERM_AFTER,
+            re.IGNORECASE | re.ASCII,
+        )
+        # A function, not a template string, so "\1" or "\g<0>" in a spoken form is inserted as written.
+        return pattern.sub(lambda match: entries[match.group(0).casefold()], text)
+    except Exception as e:
+        logger.error("TTS pronunciations failed, sending text unchanged: %s", e)
+        return text
 
 
 def get_voice_provider(company_bot, voice_type, source_language=None, target_language=None):
@@ -247,6 +316,13 @@ def text_speech_provider(company_bot, text, source_language):
             'status': 500,
             'content': "No voice configuration found!"
         }
+
+    # Pronunciations of the voice actually used (also the en voice when the language has none), before the
+    # byte limit and the split, so both measure the text the provider gets.
+    spoken_text = apply_tts_pronunciations(text, voice_provider)
+    if spoken_text != text:
+        logger.info("TTS text after pronunciations: %s", spoken_text)
+    text = spoken_text
 
     byte_limit = _get_tts_byte_limit(voice_provider)
 

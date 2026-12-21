@@ -586,6 +586,8 @@ CHAT_HISTORY_LATEST_ID_KEY = 'latest_message_id'
 # through the channel layer with its own message type, handled by AsyncBaseConsumer.mip_check_ins_done.
 WS_EVENT_MIP_CHECK_INS_DONE = 'mip_check_ins_done'
 WS_CHANNEL_TYPE_MIP_CHECK_INS_DONE = 'mip.check_ins_done'
+# The saved CompanyChat id of a bot message, in the `text` of its (last) WebSocket frame
+WS_CHAT_ID_KEY = 'chat_id'
 # Keys on a check-in's channel-layer event (next to "type", never sent to the client): the chat and profile it was
 # written for. The socket drops it when it now serves another chat (AsyncBaseConsumer._check_in_is_for_this_chat).
 WS_CHANNEL_SESSION_KEY = 'session_id'
@@ -629,3 +631,12 @@ ADMIN_DATE_OPTION_LAST_30_DAYS = 'last_thirty_days'
 ADMIN_DATE_OPTION_LAST_MONTH = 'last_month'
 ADMIN_DATE_OPTION_SPECIFIC_DATES = 'select_date'
 ADMIN_DATE_OPTION_ON_DATE = 'on_date'
+
+# ── TTS pronunciations (chatbot/utils/audio_provider_utils.py apply_tts_pronunciations) ──
+# Key in a TextToSpeech Voice row's other_params: {term: spoken form}, e.g. {"MIP": "M I P"}. Only the text
+# sent to the TTS provider changes; the shown and saved message keeps the term as written.
+TTS_PRONUNCIATIONS_KEY = 'tts_pronunciations'
+# A term is 1 to this many ASCII letters or digits; longer or other terms are skipped.
+TTS_PRONUNCIATION_TERM_MAX_LENGTH = 32
+# Longest spoken form allowed; longer ones are skipped.
+TTS_PRONUNCIATION_VALUE_MAX_LENGTH = 100

@@ -262,6 +262,10 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     start date, if later, also one saved in the same turn) up to the
     block's today. It is today when only today fits, and is left out when
     no day fits. Tools unchanged.
+49. TTS voices (VOICES, TextToSpeech only): MIP and MIPs are read as
+    letters, from a tts_pronunciations map per language in other_params.
+    Only the audio changes; shown and saved text stay as written. Prompt,
+    tools, settings, flow and other voices unchanged.
 """
 
 import copy
@@ -1790,6 +1794,18 @@ _GOOGLE_STT = {
 _GOOGLE_STT_ODIA = dict(_GOOGLE_STT, model='chirp_2', location='asia-southeast1', profanity_filter=True)
 _GOOGLE_TTS = {'tts_byte_limit': 4800}
 _AI4BHARAT_TTS = {'serviceId': 'Bhashini/IITM/TTS', 'samplingRate': 22050}
+# How the voice says a term: {term: spoken form}, per TTS language. Only the text sent to the voice
+# changes (chatbot/utils/audio_provider_utils.py apply_tts_pronunciations); the chat shows "MIP".
+# A term matches in any case ("Mip", "mip"); MIPs needs its own entry, or it is read as a word.
+# To change a spelling, edit it here and run sync_saathi_bot.py --apply. In admin it shows under
+# Company bots → /saathi-bot → Voices → Text To Speech rows → Other params (admin edits are overwritten).
+_TTS_PRONUNCIATIONS = {
+    'en': {'MIP': 'M I P', 'MIPs': 'M I Ps'},
+    'hi': {'MIP': 'एम आई पी', 'MIPs': 'एम आई पीज़'},
+    'kn': {'MIP': 'ಎಂ ಐ ಪಿ', 'MIPs': 'ಎಂ ಐ ಪಿಗಳು'},
+    'or': {'MIP': 'ଏମ୍ ଆଇ ପି', 'MIPs': 'ଏମ୍ ଆଇ ପିଗୁଡ଼ିକ'},
+    'ta': {'MIP': 'எம் ஐ பி', 'MIPs': 'எம் ஐ பிகள்'},
+}
 _GOOGLE_TTT = {'location': 'global', 'glossary_id': None}
 
 
@@ -1819,11 +1835,16 @@ VOICES = [
     _voice('SpeechToText', 'kn', 'google', _GOOGLE_STT),
     _voice('SpeechToText', 'or', 'google', _GOOGLE_STT_ODIA),
     _voice('SpeechToText', 'ta', 'google', _GOOGLE_STT),
-    _voice('TextToSpeech', 'en', 'google', _GOOGLE_TTS, name='en-IN-Standard-E', gender='Female'),
-    _voice('TextToSpeech', 'hi', 'google', _GOOGLE_TTS, name='hi-IN-Standard-E', gender='Female'),
-    _voice('TextToSpeech', 'kn', 'google', _GOOGLE_TTS, name='kn-IN-Standard-C', gender='Female'),
-    _voice('TextToSpeech', 'or', 'ai4bharat', _AI4BHARAT_TTS, gender='Female'),
-    _voice('TextToSpeech', 'ta', 'google', _GOOGLE_TTS, name='ta-IN-Standard-A', gender='Female'),
+    _voice('TextToSpeech', 'en', 'google', dict(_GOOGLE_TTS, tts_pronunciations=_TTS_PRONUNCIATIONS['en']),
+           name='en-IN-Standard-E', gender='Female'),
+    _voice('TextToSpeech', 'hi', 'google', dict(_GOOGLE_TTS, tts_pronunciations=_TTS_PRONUNCIATIONS['hi']),
+           name='hi-IN-Standard-E', gender='Female'),
+    _voice('TextToSpeech', 'kn', 'google', dict(_GOOGLE_TTS, tts_pronunciations=_TTS_PRONUNCIATIONS['kn']),
+           name='kn-IN-Standard-C', gender='Female'),
+    _voice('TextToSpeech', 'or', 'ai4bharat', dict(_AI4BHARAT_TTS, tts_pronunciations=_TTS_PRONUNCIATIONS['or']),
+           gender='Female'),
+    _voice('TextToSpeech', 'ta', 'google', dict(_GOOGLE_TTS, tts_pronunciations=_TTS_PRONUNCIATIONS['ta']),
+           name='ta-IN-Standard-A', gender='Female'),
     _voice('TextToText', 'en', 'google', _GOOGLE_TTT),
     _voice('TextToText', 'hi', 'google', _GOOGLE_TTT),
     _voice('TextToText', 'kn', 'google', _GOOGLE_TTT),
