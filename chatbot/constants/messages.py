@@ -134,6 +134,31 @@ MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
 MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'
 MIP_MSG_TOOL_FAILED = "The change couldn't be saved. Tell the user something went wrong and to try again later."
 MIP_MSG_TOOL_NEEDS_USER_REPLY = "Not saved: this needs the user's own confirmation in their next message."
+# ── Celebratory report in the chat (chatbot/services/mip/story_chat.py): message catalogue Phase 7 §12-§16,
+# the MIP title stands for [focus area]. Written in English; the reply is translated. ──
+# The report offer Saathi adds below the congratulation of the completion reply (§12). §12's opener ("You've
+# completed your [title] MIP!") is left out: the congratulation just said it. _FIRST: the user has no report yet.
+MIP_MSG_REPORT_OFFER = 'Would you like to create a celebratory report of your MIP journey?'
+MIP_MSG_REPORT_OFFER_FIRST = ("Would you like to share a few details about your improvement journey? We'll use them "
+                              'to create a report that celebrates your efforts and can be shared to showcase your work.')
+# The text above the report button (start_mip_story), one per action; AFTER_DECLINE: §16, a report asked for after
+# the user declined it (the button comes at once).
+MIP_MSG_STORY_LINK_START = 'Great! Tap the button below to start your celebratory report for your {title} MIP.'
+MIP_MSG_STORY_LINK_CONTINUE = 'Tap the button below to continue your celebratory report for your {title} MIP.'
+MIP_MSG_STORY_LINK_EDIT = 'Tap the button below to make changes to your celebratory report for your {title} MIP.'
+MIP_MSG_STORY_LINK_AFTER_DECLINE = ("Of course! Let's create your celebratory report for your {title} MIP. Tap the "
+                                    'button below to start.')
+MIP_MSG_STORY_REPORT_EXISTS = ("You've already created a celebratory report for your {title} MIP. Would you like to "
+                               'make changes to it?')
+MIP_MSG_STORY_DECLINED = ("That's completely fine. I won't remind you about the celebratory report for this MIP "
+                          'again. If you change your mind, just ask me anytime.')
+MIP_MSG_STORY_REPORT_OFF = "The celebratory report isn't available for your MIP right now."
+# A refusal of a report that is already made: it stays (not in the message catalogue).
+MIP_MSG_STORY_REPORT_KEPT = ("Your celebratory report for your {title} MIP is already made, so it stays as it is. I "
+                             "won't remind you about it.")
+# Same words as MIP_CONTEXT_REPORT_NOT_YET_LINE in constants.py (the facts block until the MIP is completed).
+MIP_MSG_STORY_NOT_COMPLETED = ("You can create the celebratory report once your {title} MIP is completed. When "
+                               "you've finished it, tell me here.")
 ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER = 'The message has a broken placeholder: {error}.'
 ADMIN_MSG_MIP_RULE_UNKNOWN_PLACEHOLDER = 'Placeholders {unknown} are not allowed. Use only {allowed}.'
 ADMIN_MSG_MIP_RULE_CHIPS = 'Quick-reply chips must be a list of non-empty strings, e.g. ["Yes", "Not yet"].'

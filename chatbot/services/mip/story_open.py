@@ -138,7 +138,7 @@ def _reopen(mip, story):
 def _create(mip, story, provider, token, usage):
     """Build the context, PUT it to Mitra and save the story; returns the new session id."""
     return_url = f'{settings.SAATHI_FE_BASE_URL}/common-chat/{mip.chat_session.session}'
-    language = _language(mip)
+    language = story_language(mip)
     context = build_story_context(mip, usage_responses=usage)
     session = create_session(token, context, language, return_url)
     if len(session) > _SESSION_ID_MAX:
@@ -162,8 +162,9 @@ def _create(mip, story, provider, token, usage):
     return session
 
 
-def _language(mip):
-    """The chat's language, else the plan's, else Mitra's default; a value too long for the column is skipped."""
+def story_language(mip):
+    """The report's language: the chat's, else the plan's, else Mitra's default; a value too long for the column
+    is skipped. Also used for a declined report (story_chat.py)."""
     for value in (mip.chat_session.language, getattr(_details(mip), 'language', None)):
         value = (value or '').strip()
         if value and len(value) <= _LANGUAGE_MAX:

@@ -239,6 +239,8 @@ MIP_HISTORY_REASON_COMPLETION_DATE_DEFAULTED = 'completion date defaulted to the
 MIP_HISTORY_REASON_CLOSED = 'MIP closed, not completed'
 MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetails
 MIP_HISTORY_REASON_STORY_STARTED = 'user opened the report' # story_open.open_story, on Mip and MipStory
+MIP_HISTORY_REASON_STORY_DECLINED = 'user declined the report'   # story_chat.start_story (decline), on Mip and MipStory
+MIP_HISTORY_REASON_REPORT_OFFERED = 'report offered at completion'   # story_chat.record_offer: the first REPORT_REMINDER
 
 # ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
 # Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
@@ -248,9 +250,10 @@ MIP_TOOL_COMPLETE = 'complete_mip'
 MIP_TOOL_CLOSE = 'close_mip'
 MIP_TOOL_UPDATE_PROGRESS = 'update_mip_progress'
 MIP_TOOL_SUGGEST_NEW_CHAT = 'suggest_new_chat'
+MIP_TOOL_START_STORY = 'start_mip_story'   # the celebratory report (chatbot/services/mip/story_chat.py)
 MIP_TOOL_NAMES = frozenset({
     MIP_TOOL_SET_START_DATE, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_COMPLETE, MIP_TOOL_CLOSE, MIP_TOOL_UPDATE_PROGRESS,
-    MIP_TOOL_SUGGEST_NEW_CHAT,
+    MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_START_STORY,
 })
 MIP_TOOL_ARG_MIP_ID = 'mip_id'
 MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
@@ -267,6 +270,8 @@ MIP_TOOL_ARG_DONE = 'done'                              # update_mip_progress: t
 MIP_TOOL_ARG_NEW_CHALLENGE = 'new_challenge'            # suggest_new_chat: the new request, first person
 MIP_TOOL_ARG_KNOWN_DETAILS = 'known_details'            # suggest_new_chat: details already given about it
 MIP_TOOL_ARG_CHANGE_CHOICE = 'change_choice'            # set_mip_start_date: keep or change a saved start date
+MIP_TOOL_ARG_DECLINE = 'decline'                        # start_mip_story: the user clearly refused the report
+MIP_TOOL_ARG_MAKE_CHANGES = 'make_changes'              # start_mip_story: yes to "make changes?" on a generated report
 MIP_START_DATE_CHOICE_KEEP = 'keep'                     # the user chose "Keep it"
 MIP_START_DATE_CHOICE_CHANGE = 'change'                 # the user chose "Change it" (or said they want to change it)
 # Chips of the question asked when a new date is given while a start date is saved (written in English, translated).
@@ -356,7 +361,9 @@ MIP_CONTEXT_START_DATE_CHANGE_REQUEST = (
 )
 # The only MIP tools that may run in a turn holding retrieved text (KB chunks, web results), because they save
 # nothing. Every other MIP tool is refused there, so a tool added later is refused until it is listed here.
-MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT})
+# start_mip_story saves nothing when it gives the report button (the open-story endpoint checks the owner on the
+# tap); its decline, which saves, is refused there by story_chat.start_story itself.
+MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_START_STORY})
 # The plan download tool: a complete plan creates or edits the chat's MIP (common_handler, services/mip/creation.py).
 DOWNLOAD_FILE_TOOL_NAME = 'download_file'
 # Internal extra_content key on a download_file call let through in a turn holding retrieved text: the download
@@ -598,6 +605,57 @@ MIP_STORY_OPEN_ERRORS = {   # code: (HTTP status, error text)
     MIP_STORY_OPEN_NOT_AVAILABLE: (409, 'The report is not available for this MIP.'),
     MIP_STORY_OPEN_PROVIDER_DOWN: (503, 'The report service is not reachable right now. Please try again.'),
 }
+
+# ── Celebratory report in the chat (chatbot/services/mip/story_chat.py) ──
+# extra_content.redirect of the bot message that carries the report button: {mip_id, provider, action}.
+# saathi-frontend shows a "celebratory report" button for it, whose tap calls the open-story endpoint above. Same shape
+# as the local dev-tools/post-story-link script, with mip_ids next to it.
+MIP_REDIRECT_KEY = 'redirect'
+MIP_REDIRECT_MIP_ID_KEY = 'mip_id'
+MIP_REDIRECT_PROVIDER_KEY = 'provider'
+MIP_REDIRECT_ACTION_KEY = 'action'
+MIP_STORY_ACTION_START = 'START'         # no report yet (or the user declined it before)
+MIP_STORY_ACTION_CONTINUE = 'CONTINUE'   # the report was started and left before it was generated
+MIP_STORY_ACTION_EDIT = 'EDIT'           # the report is generated and the user wants to make changes
+# Chips of the "make changes?" question about a generated report (written in English, translated).
+MIP_STORY_CHIP_MAKE_CHANGES = 'Make changes'
+MIP_STORY_CHIP_NO_THANKS = 'No, thanks'
+# Internal extra_content key on the completion reply that offers the report: {mip_id, code, chips, text}. Set by
+# complete_mip, read by common_handler (story_chat.apply_report_offer), which adds the text to the reply, tags the
+# saved row with the rule code and counts the ask; never sent to the client or saved.
+MIP_REPORT_OFFER_KEY = '_report_offer'
+# start_mip_story's "result" values.
+MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
+MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP
+MIP_TOOL_RESULT_REPORT_EXISTS = 'report_exists'    # the report is generated: ask whether to make changes
+MIP_TOOL_RESULT_REPORT_OFF = 'report_off'          # the report is off for the company (other_params.mip.story_provider)
+MIP_TOOL_RESULT_NOT_COMPLETED = 'not_completed'    # the report needs a completed MIP
+MIP_TOOL_NEXT_STORY_LINK = (
+    "Reply with the message word for word, in the chat's language, as your whole reply: the button Saathi shows "
+    'below it opens the report. Add nothing about how or where the report is made. Then call respond_to_user with '
+    'quick_reply_chips [].'
+)
+MIP_TOOL_NEXT_STORY_DECLINED = (
+    "Saved: Saathi won't remind the user about this MIP's report any more. Reply with the message word for word, in "
+    "the chat's language. Then call respond_to_user with quick_reply_chips []."
+)
+MIP_TOOL_NEXT_STORY_REPORT_EXISTS = (
+    "Nothing changed: the report is already made. Reply with the message word for word, in the chat's language; "
+    f'Saathi adds the chips "{MIP_STORY_CHIP_MAKE_CHANGES}" and "{MIP_STORY_CHIP_NO_THANKS}". If the user then '
+    'wants changes, call start_mip_story with make_changes true; if not, reply briefly and warmly, with no tool.'
+)
+MIP_TOOL_NEXT_STORY_REPORT_KEPT = (
+    "Nothing changed: the report is already made and can't be removed here. Reply with the message word for word, in "
+    "the chat's language, and nothing else about the report. Then call respond_to_user with quick_reply_chips []."
+)
+MIP_TOOL_NEXT_STORY_REPORT_OFF = (
+    "Nothing was offered: the report can't be made here. Reply with the message, in the chat's language, and offer "
+    'only what the user can still do in this chat. Never promise the report for later. No chips about the report.'
+)
+MIP_TOOL_NEXT_STORY_NOT_COMPLETED = (
+    "No report yet: it needs a completed MIP. Reply with the message word for word, in the chat's language. If the "
+    'user says the MIP is complete, the Completion rules apply. Then call respond_to_user with quick_reply_chips [].'
+)
 
 # ── MIP check-ins sent when a chat opens (chatbot/services/mip/due_check_ins.py, BE-05) ──
 # The chat-history API (GET /api/companychat/?session=) sends due check-ins only on its first page and

@@ -1255,14 +1255,18 @@ class BaseResponseHandler(ABC):
                     extra_content['_respond_to_user_handled'] = True
 
                     if content:
-                        extra_content.update(turn_extra or {})
+                        # The text is already sent, so a report offer can't be added to it
+                        # (services/mip/story_chat.py): it is asked at the next chat opening instead.
+                        from chatbot.services.mip.story_chat import without_report_offer
+                        stream_turn_extra = without_report_offer(turn_extra)
+                        extra_content.update(stream_turn_extra or {})
                         extra_content = self._without_new_chat_chip(extra_content)
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
                         save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
-                            other_params=self._stream_other_params(usage_cost, turn_extra),
+                            other_params=self._stream_other_params(usage_cost, stream_turn_extra),
                             bot_history_id=bot_history_id,
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
@@ -1317,16 +1321,19 @@ class BaseResponseHandler(ABC):
             content = ''.join(accumulated_content)
             logger.info(f"[gateway] raw stream response: {content}")
             all_chunks = list(retrieved_chunks or []) + citation_chunks
+            # As above: the streamed text can't get a report offer (services/mip/story_chat.py).
+            from chatbot.services.mip.story_chat import without_report_offer
+            stream_turn_extra = without_report_offer(turn_extra)
             if content:
                 save_in_company_db(
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
-                    other_params=self._stream_other_params(usage_cost, turn_extra),
+                    other_params=self._stream_other_params(usage_cost, stream_turn_extra),
                     bot_history_id=bot_history_id,
                 )
             sources = self._prepare_sources(all_chunks)
-            extra_content = {**({'sources': sources} if sources else {}), **(turn_extra or {})} or None
+            extra_content = {**({'sources': sources} if sources else {}), **(stream_turn_extra or {})} or None
             self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
             return content, extra_content, finish_reason or 'stop'
 

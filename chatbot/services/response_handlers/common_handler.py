@@ -1,7 +1,8 @@
 from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMProvider, Voice, VoiceType
 from chatbot.constants.constants import (
     DOWNLOAD_FILE_NAME_KEY, DOWNLOAD_FILE_TOOL_NAME, DOWNLOAD_KEY, MIP_HISTORY_REASON_FILES_SAVED,
-    MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE, UNTRUSTED_TURN_KEY,
+    MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE, UNTRUSTED_TURN_KEY, MIP_CHECK_IN_KEY,
+    MIP_REPORT_OFFER_KEY,
 )
 from chatbot.constants.messages import MSG_MIP_DOWNLOAD_UNAVAILABLE, MSG_MIP_PLAN_UPDATED
 from chatbot.models.company_models import CompanyStateMachine
@@ -682,6 +683,14 @@ class CommonResponseHandler(BaseResponseHandler):
             logger.info("Streaming already completed - skipping duplicate processing")
             return None
 
+        # A completion reply that offers the celebratory report gets the offer's text below the model's reply,
+        # before it is translated and sent (chatbot/services/mip/story_chat.py). An error reply gets no offer.
+        report_offer = None
+        if isinstance(extra_content, dict) and MIP_REPORT_OFFER_KEY in extra_content:
+            from chatbot.services.mip.story_chat import apply_report_offer
+            error_texts = (self.default_error_message, self.get_error_message(company_bot, language)[0])
+            response, report_offer = apply_report_offer(response, extra_content, is_error=response in error_texts)
+
         translated_message = self.translate_message(
             message=response, channel_name=channel_name, step_number=current_step,
             language=language, company_bot=company_bot, extra_content=extra_content,
@@ -697,6 +706,9 @@ class CommonResponseHandler(BaseResponseHandler):
             public_extra = {k: v for k, v in extra_content.items() if not k.startswith('_')}
             if public_extra:
                 other_params['extra_content'] = public_extra
+        if report_offer is not None:
+            # On the saved row only (the frame sent above has none): it counts as the report reminder's first ask.
+            other_params.setdefault('extra_content', {})[MIP_CHECK_IN_KEY] = report_offer.code
 
         stage = state_machine.name if state_machine else None
         if response and str(response).strip():
@@ -724,6 +736,9 @@ class CommonResponseHandler(BaseResponseHandler):
             status=ChatStatus.IN_PROGRESS, translated_message=translated_message, stage=stage,
             other_params=other_params if other_params else None, bot_history_id=kwargs.get('bot_history_id'),
         )
+        if report_offer is not None:
+            from chatbot.services.mip.story_chat import record_offer
+            record_offer(report_offer)
 
         return response
 
