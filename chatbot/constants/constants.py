@@ -298,7 +298,7 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
     '- a celebratory report or story of this MIP can be made only after it is completed. If the user asks for one, '
     'handle the rest of their message as usual (a completion they report comes first: once complete_mip returns '
     '"saved", follow the completion rules instead of this line); about the report, say only this, in their language: '
-    '"You can create the celebratory report once your [title] MIP is completed. When you\'ve finished it, tell me '
+    '"You can create the celebratory report once your **[title]** MIP is completed. When you\'ve finished it, tell me '
     'here." Do not write, offer or outline that report or story, or a template, outline or draft of it'
 )
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
