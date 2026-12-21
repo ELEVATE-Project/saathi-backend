@@ -571,7 +571,7 @@ MIP_CHECK_IN_MESSAGE_CHARS = 500          # each chat message is cut to this len
 MIP_CHECK_IN_STEPS_LIMIT = 10             # action steps listed for the writer
 MIP_CHECK_IN_STEP_CHARS = 200             # each action step is cut to this length
 
-# ── Story context pushed to Mitra in the PUT (chatbot/services/mip/story_context.py) ──
+# ── Story context pushed to Mitra in the POST (chatbot/services/mip/story_context.py) ──
 # The summary bot's tool and its four lists (chatbot/scripts/bot_setup/mip_summary_bot.py).
 MIP_STORY_SUMMARY_TOOL = 'submit_tracking_summary'
 MIP_STORY_SUMMARY_CALL_KIND = 'mip_story_summary'   # gateway metadata call_kind and usage log label
@@ -580,7 +580,7 @@ MIP_STORY_SUMMARY_ITEMS_LIMIT = 5                    # items kept per summary li
 MIP_STORY_CONVERSATION_LIMIT = 300                   # newest chat messages the summary bot reads
 MIP_STORY_USER_MESSAGE_CHARS = 2000                  # the user's messages are cut to this length
 MIP_STORY_SAATHI_MESSAGE_CHARS = 500                 # Saathi's replies are cut to this length
-# Safety ceilings for the plan fields; far above real plans, they only stop a broken row from making a huge PUT.
+# Safety ceilings for the plan fields; far above real plans, they only stop a broken row from making a huge POST.
 MIP_STORY_STEPS_LIMIT = 30
 MIP_STORY_INDICATORS_LIMIT = 20
 MIP_STORY_ITEM_CHARS = 500                           # each step text and success indicator

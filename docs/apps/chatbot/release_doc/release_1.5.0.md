@@ -110,7 +110,7 @@
   The frontend reads both.
 - **Open the celebratory report**: `POST /api/mip/<mip_id>/story/open/` (header `X-auth-token`, no
   body; `chatbot/services/mip/story_open.py`). Called when the user taps the Mitra link in chat. It makes
-  the user's Mitra session the first time (summary bot, then Mitra's PUT) and reuses it after that, and
+  the user's Mitra session the first time (summary bot, then Mitra's POST) and reuses it after that, and
   answers `200 {"url"}`: a fresh Mitra login URL that holds the user's login token, so it is never stored or
   logged. Errors are `{"code", "error"}`: 404 `MIP_NOT_FOUND` (no such MIP, or not the caller's), 409
   `MIP_NOT_COMPLETED`, 409 `STORY_NOT_AVAILABLE` (report switched off for the company, or a generated report
@@ -231,7 +231,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: nine new (two for MIPs, six for Mitra, one for the Saathi frontend's address).
+- **Env vars**: ten new (two for MIPs, seven for Mitra, one for the Saathi frontend's address).
   - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
     false). Leave it false until the story capture work ships: it decides whether the report
     check-ins are sent when a chat opens.
@@ -248,6 +248,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     - `MITRA_API_BASE_URL`: Mitra API host.
     - `MITRA_FE_BASE_URL`: Mitra web app host (where the user is sent).
     - `MITRA_FLOW_ROUTE`: the Mitra flow that writes the report.
+    - `MITRA_REFERENCE_FROM`: the `reference_from` value Mitra gave Saathi; sent when a session is created.
     - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/`.
     - `MITRA_FE_LOGIN_PATH`: optional; empty means `/login`.
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside

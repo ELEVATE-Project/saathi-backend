@@ -1,10 +1,10 @@
 """
 The `context` Saathi pushes to Mitra when a school leader opens the celebratory report.
 
-build_story_context(mip) returns the dict for the PUT: the MIP's plan (Mip + MipDetails) and a
+build_story_context(mip) returns the dict for the POST: the MIP's plan (Mip + MipDetails) and a
 `tracking_summary` that the summary bot (/saathi-mip-summary, Flow.story_bot) writes from the MIP's
-chat. The open-story endpoint calls it just before the PUT, only when no Mitra session exists yet,
-and saves `tracking_summary` in MipStory.generated_summary once Mitra has accepted the PUT.
+chat. The open-story endpoint calls it just before the POST, only when no Mitra session exists yet,
+and saves `tracking_summary` in MipStory.generated_summary once Mitra has accepted the POST.
 
 How it behaves:
 - The plan fields go out whole. Only safety ceilings (constants.MIP_STORY_*) apply, each logged when hit.
@@ -14,7 +14,7 @@ How it behaves:
   checked: a string where a list belongs is wrapped, unusable items are dropped, and a list longer
   than the bot's own limit of 5 keeps its first 5.
 - A summary problem (no bot, no answer, a timeout, a bad tool call) never raises: the four lists go out
-  empty, with a warning, and the PUT still goes ahead.
+  empty, with a warning, and the POST still goes ahead.
 - Emails and phone numbers (see _is_phone) are replaced by "[removed]" in every string, also when they
   touch letters. Dates, years and lists of small numbers stay. Student names and numbers written in words
   can't be found by code; the bot's prompt asks it to leave them out.
@@ -72,7 +72,7 @@ _YEAR = re.compile(r'^(?:19|20)\d\d$')
 
 def build_story_context(mip, *, track_usage=True, usage_responses=None):
     """
-    The PUT `context` for `mip`. Never raises for a summary problem (the summary is then empty).
+    The POST `context` for `mip`. Never raises for a summary problem (the summary is then empty).
 
     track_usage: add the summary call's tokens and cost to the chat's totals; the preview command passes False
     so that it saves nothing.

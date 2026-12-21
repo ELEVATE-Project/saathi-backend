@@ -2,8 +2,8 @@
 Saathi's client for Mitra, which writes the celebratory report for a MIP.
 
 Every Mitra call goes through this module:
-- create_session(token, context, language, return_url): PUT the session API, returns Mitra's session id.
-  Every call makes a new session, and a PUT retried after a timeout can make a second one, so this
+- create_session(token, context, language, return_url): POST the session API, returns Mitra's session id.
+  Every call makes a new session, and a POST retried after a timeout can make a second one, so this
   module never retries; the caller decides.
 - get_session(token, session): GET the session's progress, returns Mitra's JSON as is (the caller maps it).
 - build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
@@ -69,7 +69,7 @@ class MitraServerError(MitraError):
 
 
 class MitraTimeout(MitraError):
-    """The request was sent but no answer came within MITRA_TIMEOUT_SECONDS. A PUT may still have created a
+    """The request was sent but no answer came within MITRA_TIMEOUT_SECONDS. A POST may still have created a
     session."""
 
 
@@ -89,15 +89,16 @@ _ERRORS_BY_STATUS = {
 
 def create_session(token, context, language, return_url):
     """Create a Mitra chat session and return its id."""
-    _require(token, 'MITRA_API_BASE_URL', 'MITRA_FLOW_ROUTE')
+    _require(token, 'MITRA_API_BASE_URL', 'MITRA_FLOW_ROUTE', 'MITRA_REFERENCE_FROM')
     body = {
         'flow_route': settings.MITRA_FLOW_ROUTE,
         'context': context,
         'return_url': return_url,
+        'reference_from': settings.MITRA_REFERENCE_FROM,
         'language': language or DEFAULT_LANGUAGE,
     }
     url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_SESSION_API_PATH)
-    data, elapsed_ms = _call('PUT', url, token, 201, 'create_session', json=body)
+    data, elapsed_ms = _call('POST', url, token, 201, 'create_session', json=body)
     session = data.get('session')
     if not isinstance(session, str) or not session.strip():  # a blank id would be stored and reused
         logger.warning('[mitra] create_session: HTTP 201 in %dms, no session id', elapsed_ms)
@@ -128,7 +129,7 @@ def build_redirect_url(token, session):
 
 def require_configured(token):
     """Raise MitraNotConfigured unless the token and every setting the calls above need are present."""
-    _require(token, 'MITRA_API_BASE_URL', 'MITRA_FE_BASE_URL', 'MITRA_FLOW_ROUTE')
+    _require(token, 'MITRA_API_BASE_URL', 'MITRA_FE_BASE_URL', 'MITRA_FLOW_ROUTE', 'MITRA_REFERENCE_FROM')
 
 
 def _url(base, path, session=None):

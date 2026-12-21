@@ -316,7 +316,7 @@ class MipStoryDisplayMixin:
 
     @admin.display(description='Summary sent to Mitra')
     def generated_summary_view(self, obj):
-        # The tracking_summary pushed in the PUT, as pretty JSON.
+        # The tracking_summary pushed in the POST, as pretty JSON.
         if not obj.generated_summary:
             return None
         return format_html('<pre class="mb-0">{}</pre>',

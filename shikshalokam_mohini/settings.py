@@ -372,6 +372,8 @@ MIP_SEND_STORY_CHECK_INS = (os.getenv('MIP_SEND_STORY_CHECK_INS') or 'false').st
 MITRA_API_BASE_URL = (os.getenv('MITRA_API_BASE_URL') or '').strip()
 MITRA_FE_BASE_URL = (os.getenv('MITRA_FE_BASE_URL') or '').strip()
 MITRA_FLOW_ROUTE = (os.getenv('MITRA_FLOW_ROUTE') or '').strip()
+# Sent as `reference_from` in the create-session call: the value Mitra gave Saathi (e.g. SAATHI).
+MITRA_REFERENCE_FROM = (os.getenv('MITRA_REFERENCE_FROM') or '').strip()
 MITRA_SESSION_API_PATH = (os.getenv('MITRA_SESSION_API_PATH') or '').strip() or '/api/external/chat-session/'
 MITRA_FE_LOGIN_PATH = (os.getenv('MITRA_FE_LOGIN_PATH') or '').strip() or '/login'
 try:

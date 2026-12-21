@@ -9,9 +9,9 @@ every update. The `saathi` flow links it as its story_bot by route
 (saathi_bot.py: FLOW['story_bot_route']), which sync_saathi_bot.py manages.
 
 Caller: chatbot/services/mip/story_context.py build_story_context. The
-open-story endpoint runs it just before Saathi's PUT to Mitra, over the
+open-story endpoint runs it just before Saathi's POST to Mitra, over the
 MIP's plan plus the chat messages since the MIP was created. The tool arguments
-become `tracking_summary` inside the PUT `context` and are saved in
+become `tracking_summary` inside the POST `context` and are saved in
 MipStory.generated_summary. Saathi pushes the context; Mitra never calls a
 Saathi API for it. Design: Plans/SAATHI_1.5.0_MIP_Tracking_README.md sections
 5.2 and 10.3.
@@ -47,7 +47,7 @@ To change the prompt or settings, follow these steps:
    a conversation that ends with an assistant turn, so the caller sends
    PLAN + CONVERSATION as one user message.
 5. Caller note corrected: it is run by Saathi's open-story flow before the
-   PUT to Mitra, not by a Saathi API that Mitra pulls from. Prompt and
+   POST to Mitra, not by a Saathi API that Mitra pulls from. Prompt and
    settings are unchanged, so no sync run is needed.
 """
 
