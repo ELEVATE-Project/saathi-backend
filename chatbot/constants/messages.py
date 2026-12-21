@@ -56,6 +56,8 @@ MIP_MSG_START_DATE_SET = "Got it! Your {title} MIP starts {start_date}. I'll che
 MIP_MSG_START_DATE_SET_PAST = "Got it! Your {title} MIP started {start_date}. I'll check in with you from here."
 MIP_MSG_START_DATE_UNKNOWN = ("Got it! Your {title} MIP started {start_date}, the day it was made. "
                               "I'll check in with you from here.")
+# The one-time help note, its own message right after the first start-date acknowledgement (chatbot/services/mip/help_note.py).
+MIP_MSG_HELP_NOTE = "I'm here to help with this MIP anytime. If you face a challenge or have a doubt, just ask me."
 # A saved start date is changed only after the user chose "Change it" and then gave a valid date.
 MIP_MSG_START_DATE_CHANGED = "Updated! I’ve changed your **{title}** MIP start date to **{start_date}**."
 # While a start date is saved (given by the user or the creation-day default): an unreadable or impossible date keeps

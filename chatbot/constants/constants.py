@@ -57,6 +57,8 @@ DOWNLOAD_FILE_NAME_KEY = 'file_name'  # name the browser saves the files as (wit
 MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP tag in the sidebar: {session, tag}
 MIP_INDICATOR_SESSION_KEY = 'session'
 MIP_INDICATOR_TAG_KEY = 'tag'  # one of the MIP_TAG_* values below, or None (no tag)
+# extra_content key of the one-time MIP help note (chatbot/services/mip/help_note.py): the MIP's id.
+MIP_HELP_NOTE_KEY = 'mip_help_note'
 
 # The chat's MIP tag in the sidebar (GET /api/chatsession/ mip_tag, and mip_indicator.tag).
 # Which MIP state shows which tag: services/mip/indicator.py mip_tag().

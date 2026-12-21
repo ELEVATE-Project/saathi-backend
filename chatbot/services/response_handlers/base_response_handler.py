@@ -50,9 +50,12 @@ class BaseResponseHandler(ABC):
         self._executable_tools = {'search_knowledge_base'} | set(MIP_TOOL_NAMES)
         self._gateway_handled_tools = {WEB_SEARCH_TOOL_NAME, OPENROUTER_WEB_SEARCH_TOOL_NAME}
         self._metadata_tools = {'respond_to_user'}
+        # Set by get_error_message: this turn's reply is the error message (reset at the start of each turn).
+        self._turn_failed = False
 
     def get_error_message(self, company_bot, language):
         """Return (message, is_vernacular) — is_vernacular=True means message is already in target language."""
+        self._turn_failed = True
         try:
             vernacular = BotVernacular.objects.filter(company_bot=company_bot, language=language).first()
             if vernacular and vernacular.error_message:
@@ -302,6 +305,7 @@ class BaseResponseHandler(ABC):
         chat_session = ChatSession.objects.get(session=session_id)
         chunks = []
         is_function_call = False
+        self._turn_failed = False
         # Prompt version when the turn starts; saved on its bot rows and sent on its LLM calls (T05).
         kwargs['bot_history_id'] = self._bot_history_id(kwargs.get('company_bot'))
         early_return = self.check_early_return(chat_session, **kwargs)
@@ -368,7 +372,9 @@ class BaseResponseHandler(ABC):
         response = None
         streaming_completed = False
         turn_start_chat_id = None
+        llm_called = False
         if not is_function_call and not kwargs.get('skip_llm', False):
+            llm_called = True
             # Newest AI message before this turn: request ids go only to a message saved by this turn (T04).
             turn_start_chat_id = self._last_ai_chat_id(session_id)
             result = self.get_llm_response(**kwargs)
@@ -482,7 +488,27 @@ class BaseResponseHandler(ABC):
             self._update_last_chat_usage(
                 session_id, _usage_cost, request_ids=_llm_request_ids, after_chat_id=turn_start_chat_id,
             )
+        # Last, so the reply is already saved and sent and keeps this turn's usage and request ids.
+        if llm_called and not self._turn_failed:
+            self._send_pending_mip_help_note(chat_session, turn_start_chat_id, **kwargs)
         return process_result
+
+    def _send_pending_mip_help_note(self, chat_session, turn_start_chat_id, **kwargs):
+        """After a turn that called the LLM and saved a reply that is not the error message, send the chat's MIP help
+        note if it is owed (chatbot/services/mip/help_note.py). Never raises."""
+        try:
+            session_id = chat_session.session
+            last_ai_id = self._last_ai_chat_id(session_id)
+            if last_ai_id is None or (turn_start_chat_id is not None and last_ai_id <= turn_start_chat_id):
+                return   # no reply saved this turn
+            from chatbot.services.mip.help_note import send_pending_help_note
+            send_pending_help_note(
+                session_id, profile_id=kwargs.get('profile_id'), language=kwargs.get('language'),
+                company_bot=kwargs.get('company_bot'), channel_name=kwargs.get('channel_name'),
+                step=chat_session.current_step,
+            )
+        except Exception:
+            logger.exception('[mip] help note after the turn in session %s failed', chat_session.session)
 
     def analyze_response_for_postprocessing(self, response):
         """Analyze if response needs postprocessing - can be overridden by subclasses"""
