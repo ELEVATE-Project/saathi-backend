@@ -118,6 +118,24 @@
   `MITRA_UNAVAILABLE` (Mitra failed, timed out or isn't configured; nothing is saved, the user can retry).
   Responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. The MIP's row stays
   locked while the summary (up to 30 s) and the PUT run, so a double tap makes one session.
+- **Celebratory report in the chat** (`chatbot/services/mip/story_chat.py`):
+  - **Offer at completion:** the reply that saves the completion date ends with "Would you like to … create a
+    celebratory report …?" and the chips Share now / Later. The backend adds this question itself, below the
+    model's congratulation, and it is translated with the reply. It counts as the first `REPORT_REMINDER`: the saved
+    row has `extra_content.check_in`, but the live frame doesn't, so the frontend handles it as a normal reply.
+    The next reminder is due a week later, even when another check-in went out that day. It is offered only while
+    `MIP_SEND_STORY_CHECK_INS` and the report switch are on and the MIP has no story yet. If the reply isn't saved,
+    nothing is counted and the reminder comes at the next chat opening. An error reply or a streamed reply gets no
+    offer.
+  - **New Saathi bot tool `start_mip_story`:** "Share now", "Continue", "create my report" or "Make changes" give a
+    reply with `extra_content.redirect = {mip_id, provider: "MITRA", action}` (+ `mip_ids`). The frontend shows it as
+    a "celebratory report" button, which calls the open-story endpoint above. `action` is `START` (no story, or
+    declined), `CONTINUE` (in progress) or `EDIT` (generated, after the user says yes to "make changes?"). It never
+    calls Mitra and never changes the story, except on decline.
+  - **Decline:** a clear refusal stores a `DECLINED` story (no provider when it was never opened) and the report
+    reminders stop. The user can still ask for the report later. A generated report is never declined.
+  - **Prompt:** every report rule is in one section of the Saathi prompt, between `<!-- CELEBRATORY REPORT (MITRA):
+    START … -->` and `<!-- … END -->`. "Later" or a bare "No" gets a short reply with no tool.
 - No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
   its next check-in (a paused, closed or declined MIP gets none), unless the same save sets
@@ -242,8 +260,8 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
   that is not a provider also means off, with a warning in the log. Change it in Django admin
   (Company bots → the bot → `other_params`). When it is off, the report check-ins of that
   company are held back (they stay due and are sent once it is back on). The open-story endpoint
-  reads the same switch (`common.get_story_provider`; off: 409 `STORY_NOT_AVAILABLE`), and so will the
-  bot's report offer when it ships. The report check-ins are sent only when both this
+  reads the same switch (`common.get_story_provider`; off: 409 `STORY_NOT_AVAILABLE`), and so do the
+  report offer at completion and `start_mip_story` (off: no offer and no button; a decline still works). The report check-ins are sent only when both this
   and `MIP_SEND_STORY_CHECK_INS` are on. **`sync_saathi_bot` sets it back to `MITRA` on every run**,
   so switch it off again after a sync.
 - **Secrets, services, systemd units**: unchanged.
@@ -539,8 +557,10 @@ Writes:
 Expected first run:
 - `/saathi-bot` UPDATED: `context`, `tool_context`, `other_params`, plus
   `gateway_model` if production isn't on `anthropic/claude-haiku-5.5`. The
-  prompt diff should only be the `### download_file` bot_message bullets and the
-  `bot_message` description, with `tools: contract unchanged`.
+  prompt diff should only be the `### download_file` bot_message bullets, the
+  `bot_message` description and the new `CELEBRATORY REPORT (MITRA)` section,
+  with `tool change: tool added: start_mip_story` (an added tool is not a
+  breaking change, so no `--allow-breaking` is needed).
 - Flow `saathi` UPDATED: `story_bot`, plus `title_bot` if not linked.
 - 8 rules CREATED.
 - Templates UNCHANGED or UPDATED.
