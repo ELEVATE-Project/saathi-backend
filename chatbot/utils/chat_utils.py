@@ -1,4 +1,4 @@
-from chatbot.constants.constants import DEFAULT_INTRO_USER_MESSAGE, INTRO_USER_MESSAGE_PARAM
+from chatbot.constants.constants import DEFAULT_INTRO_USER_MESSAGE, HISTORY_MESSAGE_KEY, INTRO_USER_MESSAGE_PARAM
 from chatbot.models import Profile, LLMProvider, CompanyChat
 import json
 
@@ -59,6 +59,12 @@ def format_message_as_per_openai_format(chats, intro=None, intro_user_message=DE
         else:
             content = chat_message or ''
             if isinstance(chat, CompanyChat):
+                # Text the model still sees after this message, never shown (a download message folded into the row
+                # of the text streamed with it); joined as two rows in a row would be (_merge_consecutive_roles).
+                history_message = (chat.other_params or {}).get(HISTORY_MESSAGE_KEY) \
+                    if isinstance(chat.other_params, dict) else None
+                if history_message:
+                    content = f'{content}\n\n{history_message}' if content else history_message
                 chat_chunks_raw = getattr(chat, 'chunks', None)
                 if chat_chunks_raw:
                     try:

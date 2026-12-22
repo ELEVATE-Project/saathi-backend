@@ -15,6 +15,7 @@ from chatbot.constants.constants import (
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
     WEB_SEARCH_TOOL_NAME, WS_CHAT_ID_KEY,
+    OPEN_BUBBLE_CHAT_ID_KEY, STREAMED_CHAT_ID_KEY,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -644,6 +645,9 @@ class BaseResponseHandler(ABC):
         empty_respond_to_user_retried = False
         web_search_retried = False  # the general-knowledge line got its one web search retry this turn
         text_streamed = False  # any text of this turn already sent to the client
+        # Saved row of text streamed with an earlier tool call of this turn, whose bubble no stop frame has closed yet.
+        # Passed on only to a download_file call, which closes that bubble with this id. Lives for this turn only.
+        open_bubble_chat_id = None
         # T04: ids on every call of this turn, so each gateway ledger row joins to the chat.
         turn_id = uuid.uuid4().hex[:12]
         call_kind = 'answer'
@@ -717,6 +721,8 @@ class BaseResponseHandler(ABC):
             # respond_to_user call as made (for the web search retry). Internal: never leave the loop.
             parallel_calls = extra.pop('_tool_calls', None) if isinstance(extra, dict) else None
             respond_to_user_call = extra.pop('_respond_to_user_call', None) if isinstance(extra, dict) else None
+            # Saved row of text streamed with this response's tool call: internal, passed on only to a download (below).
+            streamed_chat_id = extra.pop(STREAMED_CHAT_ID_KEY, None) if isinstance(extra, dict) else None
 
             if not (isinstance(response_data, dict) and 'function_call' in response_data):
                 if isinstance(extra, dict) and extra.pop('_respond_to_user_handled', False):
@@ -829,6 +835,14 @@ class BaseResponseHandler(ABC):
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
+                if tool_name == DOWNLOAD_FILE_TOOL_NAME and (streamed_chat_id or open_bubble_chat_id):
+                    # The streamed text's bubble the download closes: text of this response (the files go on its row),
+                    # else text of an earlier tool call. Never both.
+                    extra = extra or {}
+                    if streamed_chat_id:
+                        extra[STREAMED_CHAT_ID_KEY] = streamed_chat_id
+                    else:
+                        extra[OPEN_BUBBLE_CHAT_ID_KEY] = open_bubble_chat_id
                 return self._with_turn_usage(
                     response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
@@ -901,6 +915,8 @@ class BaseResponseHandler(ABC):
             elif other.get('thinking'):
                 logger.warning(f'[tool_loop] thinking is on but tool call {tool_name} came back with no thinking blocks session={session_id}')
             current_messages = list(current_messages) + [assistant_turn] + tool_messages
+            if streamed_chat_id:
+                open_bubble_chat_id = streamed_chat_id  # this text's bubble stays open into the next call
 
             # T50: the tool list is not changed. The executed tool stays, so the list is the same on every call.
             current_tool_choice = 'auto' if current_tools else None
@@ -1307,9 +1323,10 @@ class BaseResponseHandler(ABC):
 
                 # Any other tool call — preamble was already sent to WS token-by-token; only save to DB
                 preamble_streamed = bool(accumulated_content)
+                preamble_row = None
                 if accumulated_content:
                     preamble = ''.join(accumulated_content)
-                    save_in_company_db(
+                    preamble_row = save_in_company_db(
                         session_id=session_id, profile_id=profile_id, initiated_by='AI',
                         message=preamble, chunks=None, status=ChatStatus.IN_PROGRESS, stage=None,
                         bot_history_id=bot_history_id,
@@ -1321,6 +1338,11 @@ class BaseResponseHandler(ABC):
                 if preamble_streamed:
                     # Signal to process_response handlers that text was already sent to WS
                     extra_for_tool['_text_streamed_to_ws'] = True
+                    # Its saved row: the tool loop passes it on only to a download, which closes the text's bubble
+                    # with this id.
+                    preamble_chat_id = getattr(preamble_row, 'id', None)
+                    if isinstance(preamble_chat_id, int):
+                        extra_for_tool[STREAMED_CHAT_ID_KEY] = preamble_chat_id
                 unoffered = self._is_unoffered_tool(tc['name'], tools, web_offered)  # T50
                 # Answered by the tool loop: the tools it runs, one not offered, or a refused download.
                 answered_by_loop = (tc['name'] in self._executable_tools or unoffered

@@ -2,11 +2,13 @@ from chatbot.models import ChatStatus, CompanyChat, CompanyBotTypeChoices, LLMPr
 from chatbot.constants.constants import (
     DOWNLOAD_FILE_NAME_KEY, DOWNLOAD_FILE_TOOL_NAME, DOWNLOAD_KEY, MIP_HISTORY_REASON_FILES_SAVED,
     MIP_HISTORY_REASON_PLAN_FILES, MIP_IDS_KEY, MIP_READY_MESSAGE, UNTRUSTED_TURN_KEY,
+    BOT_SENDER_PROFILE_ID, EXTRA_CONTENT_KEY, HISTORY_MESSAGE_KEY, OPEN_BUBBLE_CHAT_ID_KEY, STREAMED_CHAT_ID_KEY,
 )
 from chatbot.constants.messages import MSG_MIP_DOWNLOAD_UNAVAILABLE, MSG_MIP_PLAN_UPDATED
 from chatbot.models.company_models import CompanyStateMachine
 from chatbot.services.response_handlers.base_response_handler import BaseResponseHandler, channel_layer
 from asgiref.sync import async_to_sync
+from django.db import transaction
 from chatbot.utils.shiksha_chaupal.date_utils import handle_date_prompt
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
 from chatbot.utils.audio_provider_utils import text_translate_provider
@@ -1143,6 +1145,44 @@ class CommonResponseHandler(BaseResponseHandler):
                                chat_id=getattr(row, 'id', None))
         return message
 
+    @staticmethod
+    def _attach_download_to_streamed_row(chat_id, *, session_id, extra_content, history_message, chunks):
+        """
+        Add a download's extra_content (files, MIP ids and tag) to the saved row of the bot text streamed with the
+        download_file call, so that text and its download buttons are one message, live and after reload.
+
+        The download message is then not shown; it is kept as other_params.history_message, so the model still sees
+        it in later turns (chat_utils). Only a bot row of this chat is changed, under a row lock. Returns True when
+        saved, False (nothing changed) when the row is not found or the save fails.
+        """
+        try:
+            with transaction.atomic():
+                row = (CompanyChat.objects.select_for_update()
+                       .filter(pk=chat_id, session=session_id, sender_id=BOT_SENDER_PROFILE_ID).first())
+                if row is None:
+                    logger.error('[download_file] session %s: streamed row %s not found; sending the download as its '
+                                 'own message', session_id, chat_id)
+                    return False
+                other_params = dict(row.other_params or {})
+                other_params[EXTRA_CONTENT_KEY] = {**(other_params.get(EXTRA_CONTENT_KEY) or {}), **extra_content}
+                if history_message:
+                    other_params[HISTORY_MESSAGE_KEY] = history_message
+                row.other_params = other_params
+                fields = ['other_params']
+                if chunks and not row.chunks:
+                    try:
+                        row.chunks = json.dumps(chunks)  # JSON text, as save_in_company_db stores it
+                        fields.append('chunks')
+                    except (TypeError, ValueError):
+                        pass  # like save_in_company_db: saved without chunks
+
+                row.save(update_fields=fields)
+            return True
+        except Exception:
+            logger.exception('[download_file] session %s: adding the download to streamed row %s failed; sending it '
+                             'as its own message', session_id, chat_id)
+            return False
+
     def _handle_freeflow_function_call(self, response, chat_session, chunks, **kwargs):
         """Handle function calls for FREE_FLOW bots (like download_file)"""
         
@@ -1166,6 +1206,13 @@ class CommonResponseHandler(BaseResponseHandler):
         prepared = prepare_download(function_call_data.get('arguments', '{}'), chat_session)
         arguments = prepared.arguments
 
+        # Streamed bot text whose bubble is still open (tool loop, download_file only): text streamed with this call
+        # (P: the files can go on its row), else text of an earlier tool call. Each is closed with its own row id.
+        llm_extra_content = kwargs.get('llm_extra_content') or {}
+        preamble_already_sent = llm_extra_content.get('_text_streamed_to_ws', False)
+        streamed_chat_id = llm_extra_content.get(STREAMED_CHAT_ID_KEY) if preamble_already_sent else None
+        bubble_chat_id = streamed_chat_id or llm_extra_content.get(OPEN_BUBBLE_CHAT_ID_KEY)
+
         logger.info(f"Function: {function_name}, Arguments: {arguments}")
         print(f"DEBUG: Function: {function_name}, Arguments: {arguments}")
         
@@ -1178,6 +1225,9 @@ class CommonResponseHandler(BaseResponseHandler):
             if prepared.may_save_mip and (kwargs.get('llm_extra_content') or {}).get(UNTRUSTED_TURN_KEY):
                 logger.error('[download_file] session %s: plan download refused before saving, the turn holds '
                              'retrieved text', session_id)
+                if bubble_chat_id:
+                    # The streamed text keeps its own bubble; the reply below is its own message.
+                    self._send_chunk(channel_name, '', finish_reason='stop', chat_id=bubble_chat_id)
                 return self._send_download_unavailable(
                     chat_session=chat_session, chunks=chunks, company_bot=company_bot, session_id=session_id,
                     channel_name=channel_name, language=language, profile_id=profile_id,
@@ -1350,7 +1400,17 @@ class CommonResponseHandler(BaseResponseHandler):
                 bot_message = arguments.get('bot_message', f"Your file '{filename}' is ready to download.")
                 extra_content_to_send = {DOWNLOAD_KEY: download}
 
-            preamble_already_sent = (kwargs.get('llm_extra_content') or {}).get('_text_streamed_to_ws', False)
+            # One bubble per saved row, live and after reload. With files, they go on the row of the text streamed with
+            # this call (P), and the stop chunk closes P's bubble with P's id: no separate download message. Otherwise
+            # (no file, or P not updated) the open bubble is closed with its own row id first, and the download
+            # message is saved and sent as its own message.
+            attached = bool(streamed_chat_id and download) and self._attach_download_to_streamed_row(
+                streamed_chat_id, session_id=session_id, extra_content=extra_content_to_send,
+                history_message=bot_message, chunks=chunks,
+            )
+            if bubble_chat_id and not attached:
+                self._send_chunk(channel_name, '', finish_reason='stop', chat_id=bubble_chat_id)
+                preamble_already_sent = False
             if preamble_already_sent:
                 # Text was already streamed token-by-token; the stop chunk carries the URLs without repeating text
                 translated_message = bot_message
@@ -1363,20 +1423,21 @@ class CommonResponseHandler(BaseResponseHandler):
             # Saved before it is sent, so the message goes out with its row id
             row = None
             try:
-                row = save_in_company_db(
-                    session_id=session_id,
-                    profile_id=profile_id,
-                    initiated_by='AI',
-                    message=bot_message,
-                    chunks=chunks,
-                    status=ChatStatus.IN_PROGRESS,
-                    translated_message=translated_message,
-                    stage=None,
-                    other_params={'extra_content': extra_content_to_send} if extra_content_to_send else None,
-                    bot_history_id=kwargs.get('bot_history_id'),
-                )
+                if not attached:
+                    row = save_in_company_db(
+                        session_id=session_id,
+                        profile_id=profile_id,
+                        initiated_by='AI',
+                        message=bot_message,
+                        chunks=chunks,
+                        status=ChatStatus.IN_PROGRESS,
+                        translated_message=translated_message,
+                        stage=None,
+                        other_params={'extra_content': extra_content_to_send} if extra_content_to_send else None,
+                        bot_history_id=kwargs.get('bot_history_id'),
+                    )
             finally:
-                chat_id = getattr(row, 'id', None)
+                chat_id = streamed_chat_id if attached else getattr(row, 'id', None)
                 if preamble_already_sent:
                     self._send_chunk(channel_name, '', finish_reason='stop',
                                      extra_content=extra_content_to_send if extra_content_to_send else None,

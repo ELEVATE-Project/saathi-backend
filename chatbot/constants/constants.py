@@ -363,6 +363,13 @@ DOWNLOAD_FILE_TOOL_NAME = 'download_file'
 # Internal extra_content key on a download_file call let through in a turn holding retrieved text: the download
 # handler then checks again before it saves. Never sent to the client.
 UNTRUSTED_TURN_KEY = '_untrusted_turn'
+# Internal extra_content keys on a download_file call: the saved row of bot text that was streamed and whose chat
+# bubble is still open, so the download closes that bubble with this row's id. Never sent to the client.
+STREAMED_CHAT_ID_KEY = '_streamed_chat_id'        # text streamed with the download_file call itself
+OPEN_BUBBLE_CHAT_ID_KEY = '_open_bubble_chat_id'  # text streamed with an earlier tool call of the same turn
+# CompanyChat.other_params key: text the model sees in chat history after the row's message, never shown to the user
+# (the download message of a download whose files went on the streamed text's row; chat_utils).
+HISTORY_MESSAGE_KEY = 'history_message'
 MIP_COMPLETION_REFUSED_NOT_CLAIMED = 'NOT_CLAIMED'   # completing needs the user's completion claim first
 # Start or end tag of the marker around retrieved text (base_response_handler._wrap_retrieved_content), any case.
 # Neutralised in untrusted text so it can't close the marker early or open a fake one.
