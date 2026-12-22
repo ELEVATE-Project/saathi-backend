@@ -36,17 +36,20 @@ def format_message_as_per_openai_format(chats, intro=None, intro_user_message=DE
         chat_receiver = None
         chat_message = None
         chat_translated_message = None
+        chat_other_params = None
         
         # variable instialisation
         if isinstance(chat, CompanyChat):
             chat_receiver = getattr(chat.receiver, 'id', None)
             chat_message = getattr(chat, 'message', None)
             chat_translated_message = getattr(chat, 'translated_message', None)
+            chat_other_params = chat.other_params
 
         elif isinstance(chat, dict):
             chat_receiver = chat.get("receiver")
             chat_message = chat.get("message")
             chat_translated_message = chat.get("translated_message")
+            chat_other_params = chat.get("other_params")   # only when the caller's .values() includes it
 
         if chat_receiver == ai_user.get("id"):
             user_message = chat_message
@@ -58,13 +61,13 @@ def format_message_as_per_openai_format(chats, intro=None, intro_user_message=DE
             })
         else:
             content = chat_message or ''
+            # Text the model still sees after this message, never shown (a download message folded into the row
+            # of the text streamed with it); joined as two rows in a row would be (_merge_consecutive_roles).
+            history_message = chat_other_params.get(HISTORY_MESSAGE_KEY) \
+                if isinstance(chat_other_params, dict) else None
+            if history_message:
+                content = f'{content}\n\n{history_message}' if content else history_message
             if isinstance(chat, CompanyChat):
-                # Text the model still sees after this message, never shown (a download message folded into the row
-                # of the text streamed with it); joined as two rows in a row would be (_merge_consecutive_roles).
-                history_message = (chat.other_params or {}).get(HISTORY_MESSAGE_KEY) \
-                    if isinstance(chat.other_params, dict) else None
-                if history_message:
-                    content = f'{content}\n\n{history_message}' if content else history_message
                 chat_chunks_raw = getattr(chat, 'chunks', None)
                 if chat_chunks_raw:
                     try:
