@@ -1153,7 +1153,7 @@ class CommonResponseHandler(BaseResponseHandler):
 
         The download message is then not shown; it is kept as other_params.history_message, so the model still sees
         it in later turns (chat_utils). Only a bot row of this chat is changed, under a row lock. Returns True when
-        saved, False (nothing changed) when the row is not found or the save fails.
+        saved, False (nothing changed) when the row is not found, its text is only whitespace, or the save fails.
         """
         try:
             with transaction.atomic():
@@ -1162,6 +1162,11 @@ class CommonResponseHandler(BaseResponseHandler):
                 if row is None:
                     logger.error('[download_file] session %s: streamed row %s not found; sending the download as its '
                                  'own message', session_id, chat_id)
+                    return False
+                if not (row.message or '').strip():
+                    # Only whitespace streamed (e.g. "\n\n"): the files here would hide the download message
+                    logger.info('[download_file] session %s: streamed row %s has only whitespace; sending the '
+                                'download as its own message', session_id, chat_id)
                     return False
                 other_params = dict(row.other_params or {})
                 other_params[EXTRA_CONTENT_KEY] = {**(other_params.get(EXTRA_CONTENT_KEY) or {}), **extra_content}

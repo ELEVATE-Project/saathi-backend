@@ -103,6 +103,8 @@ an existing row inactive (never deletes it) and never creates one.
 10. MIP title in bold in every template (message_template only): {title}
     is written **{title}**, as ASK_START_DATE already did. Chips, schedule
     and priority unchanged.
+11. PROGRESS_CHECK_IN inactive (is_active only): no weekly progress
+    check-in. The midpoint, end and after-end check-ins are unchanged.
 """
 
 FLOW_ROUTE = 'saathi'
@@ -141,7 +143,7 @@ RULES = [
         'PROGRESS_CHECK_IN', 'Progress check-in', 'START_DATE_SET', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=25,
         message_template='How is your MIP on **{title}** going? Are you still working on it?',
-        quick_reply_chips=_PROGRESS_CHIPS,
+        quick_reply_chips=_PROGRESS_CHIPS, is_active=False,
     ),
     _rule(
         'MIDPOINT_CHECK_IN', 'Midpoint check-in', 'START_DATE_SET', 'PERCENT_OF_TIMELINE',
