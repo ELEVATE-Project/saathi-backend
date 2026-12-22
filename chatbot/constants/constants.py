@@ -545,6 +545,22 @@ MIP_ACTION_CARRY_TEXT_KEY = 'carry_text'
 MIP_ACTION_NEW_CHAT = 'NEW_CHAT'
 MIP_ACTION_LABEL_NEW_CHAT = 'Start a new chat'
 MIP_NEW_CHAT_CARRY_MAX_CHARS = 2000
+# Words ignored when checking whether suggest_new_chat's known_details add anything to new_challenge (details whose
+# other words all appear in the request only restate it and are left out of carry_text): articles, pronouns,
+# present-tense helper verbs (and their positive contractions, straight and curly apostrophe) and prepositions.
+# Never numbers, negations (not, no, never, isn't, ...), words of amount, or past forms (was, had: "we had a
+# library" means it is gone).
+MIP_NEW_CHAT_CARRY_STOP_WORDS = frozenset({
+    'a', 'an', 'the', 'and', 'or', 'but', 'so', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'onto',
+    'to', 'with', 'about', 'there', 'this', 'that', 'these', 'those', 'it', 'its', 'is', 'are', 'be', 'been',
+    'being', 'am', 'has', 'have', 'do', 'does', 'i', 'me', 'my', 'we', 'us', 'our', 'you', 'your', 'he', 'him',
+    'his', 'she', 'her', 'they', 'them', 'their', 'which', 'who', 'what',
+    "there's", "it's", "that's", "i'm", "we're", "they're", "you're", "he's", "she's",
+    'there’s', 'it’s', 'that’s', 'i’m', 'we’re', 'they’re', 'you’re', 'he’s', 'she’s',
+})
+# Punctuation that is not trimmed from a word's ends for that check: it changes what a number means ("30%" is not
+# "30"), so a word carrying it counts as its own word.
+MIP_NEW_CHAT_CARRY_KEPT_MARKS = frozenset('%‰#')
 # A chip whose (English) text contains this is dropped from a reply that carries the NEW_CHAT action: the button
 # does it. Chips are written in English and translated afterwards, so one check covers every language.
 MIP_NEW_CHAT_CHIP_MARKER = 'new chat'

@@ -52,6 +52,7 @@ adds to the turn's reply. A tool never raises: a failure is reported to the mode
 import datetime
 import json
 import logging
+import unicodedata
 from typing import NamedTuple
 
 from django.utils import timezone
@@ -59,7 +60,8 @@ from django.utils import timezone
 from chatbot.constants.constants import (
     BOT_SENDER_PROFILE_ID, EXTRA_CONTENT_KEY, LOGGER_NAME, MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY,
     MIP_ACTION_LABEL_KEY, MIP_ACTION_LABEL_NEW_CHAT,
-    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CARRY_MAX_CHARS, MIP_ON_LIMIT_MESSAGE,
+    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CARRY_MAX_CHARS, MIP_NEW_CHAT_CARRY_KEPT_MARKS,
+    MIP_NEW_CHAT_CARRY_STOP_WORDS, MIP_ON_LIMIT_MESSAGE,
     MIP_START_DATE_CHANGE_ASKED_KEY, MIP_START_DATE_CHOICE_CHANGE, MIP_START_DATE_CHOICE_KEEP,
     MIP_START_DATE_CHIP_CHANGE, MIP_START_DATE_CHIP_KEEP, MIP_CONTEXT_START_DATE_OPEN_CHANGE,
     MIP_CONTEXT_START_DATE_OPEN_DATE, MIP_CONTEXT_START_DATE_OPEN_PROPOSAL,
@@ -678,19 +680,41 @@ def _suggest_new_chat(mip, arguments, on_limit):
 
 
 def _carry_text(new_challenge, known_details):
-    """The new chat's first message: the request, then a blank line and the details (blank parts dropped)."""
+    """The new chat's first message: the request, then a blank line and the details (blank parts dropped, and
+    details that only restate the request dropped, so the problem appears once)."""
     request = new_challenge.strip() if isinstance(new_challenge, str) else ''
     if not request:
         return ''
     details = known_details.strip() if isinstance(known_details, str) else ''
-    if details and _plain(details) in _plain(request):
-        details = ''   # the model already put the details in the request: don't repeat them
+    if details and (_plain(details) in _plain(request) or _content_words(details) <= _content_words(request)):
+        details = ''   # the details only repeat the request (no word it lacks): don't repeat them
     text = f'{request}\n\n{details}' if details else request
     return text[:MIP_NEW_CHAT_CARRY_MAX_CHARS].strip()
 
 
 def _plain(text):
     return ' '.join(text.split()).casefold()
+
+
+def _content_words(text):
+    """The words of text that carry meaning: lowercase, punctuation trimmed from each end, stop words left out.
+    Words are compared exactly (no stemming), so a number, a negation or another word form counts as new. Word
+    order is not compared: request and details come from the same turn, so they describe the same problem."""
+    return {_trim_punctuation(word) for word in text.casefold().split()} - MIP_NEW_CHAT_CARRY_STOP_WORDS - {''}
+
+
+def _trim_punctuation(word):
+    """word without punctuation at its start and end ("school." -> "school"); inside it stays ("isn't"), and so do
+    marks that change a number ("30%")."""
+    def trimmed(ch):
+        return unicodedata.category(ch).startswith('P') and ch not in MIP_NEW_CHAT_CARRY_KEPT_MARKS
+
+    start, end = 0, len(word)
+    while start < end and trimmed(word[start]):
+        start += 1
+    while end > start and trimmed(word[end - 1]):
+        end -= 1
+    return word[start:end]
 
 
 def _refused(mip, result):
