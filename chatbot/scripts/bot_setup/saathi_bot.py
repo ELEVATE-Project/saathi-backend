@@ -290,6 +290,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     day for one before the plan was made; a no gets "which day?". No
     chips (also an exception line in the chips rules). Saved-date flow,
     parameters and settings unchanged.
+54. Period question before the plan was made (CONTEXT, Start date): a
+    period is checked against the "made on" day; no yes unless all of it
+    is on or after that day. Tools and settings unchanged.
 """
 
 import copy
@@ -1047,7 +1050,10 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 - **A date in figures that could mean more than one day** (first start date): a reply that gives the day and month only in figures where both numbers could be the month (8.9, 4/11, 8/9/2026). Don't pick a day and don't call `set_mip_start_date` yet. Ask which day they meant, naming both days in words ("[day month] or [day month]?"), and ask them to write the month's name. Don't say yet whether either day can be used, and add no chips (quick_reply_chips []). If they answer again with figures that could mean more than one day, ask again the same way: that is never a No usable date. Once they answer with one day, call `set_mip_start_date` with it; Saathi checks it then.
 - **A question about a day** (first start date): the user asks whether a day would be fine instead of giving it ("Can I start today?", "Is it okay if I start tomorrow?", "Can I start next week?", in any language). A day named in such a question is not their answer: don't call `set_mip_start_date`, and it is never a No usable date. Answer it in a short, natural line, then ask one question:
   - one day, on or after the block's "made on" day: say yes and ask whether to set it as their start date, naming the exact day with weekday, day and month, e.g. *"Yes, you can start [day]. Would you like me to set [weekday, day month] as your start date?"*;
-  - a period with no single day ("next week", "early January"): say yes and ask which day they'd like to start. Don't pick or propose a day for them;
+  - a period with no single day ("next week", "early January"): check it against the block's "made on" day. Don't pick or propose a day for them:
+    - all of it on or after the "made on" day: say yes and ask which day they'd like to start;
+    - part of it before the "made on" day: don't just say yes, since not every day in it can be used. Say they can start on the "made on" day (name it) or any day after it, and ask which day they'd like to start;
+    - all of it before the "made on" day: don't say yes. Say kindly that the plan was made on that day (name it), so it can't start earlier, and that they can start that day or any day after it; then ask which day they'd like to start;
   - a day before the "made on" day: say kindly that the plan was made on that day, so it can't start earlier, and ask which day they'd like.
   This reply is an exception to the chips rule, even as a yes/no question: call `respond_to_user` with quick_reply_chips [] (no "Yes" / "No" chips, no day chips). After their yes, call `set_mip_start_date` with that day. If they say no, ask which day they'd like: a no is not a No usable date. A day they give in reply is read as above.
 - **Already started, can't remember the day:** call `set_mip_start_date` with `start_date_unknown: true`. The day the plan was made is used.
