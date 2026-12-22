@@ -57,6 +57,8 @@ DOWNLOAD_FILE_NAME_KEY = 'file_name'  # name the browser saves the files as (wit
 MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP tag in the sidebar: {session, tag}
 MIP_INDICATOR_SESSION_KEY = 'session'
 MIP_INDICATOR_TAG_KEY = 'tag'  # one of the MIP_TAG_* values below, or None (no tag)
+# extra_content key of the one-time MIP help note (chatbot/services/mip/help_note.py): the MIP's id.
+MIP_HELP_NOTE_KEY = 'mip_help_note'
 
 # The chat's MIP tag in the sidebar (GET /api/chatsession/ mip_tag, and mip_indicator.tag).
 # Which MIP state shows which tag: services/mip/indicator.py mip_tag().
@@ -186,7 +188,8 @@ MIP_DURATION_PLUS_JOIN_RE = re.compile(r'[\s,]*(?:plus|\+)\s*', re.IGNORECASE)
 MIP_BARE_NUMBER_RE = re.compile(r'^\s*(\d+)\s*$')
 MIP_NUMBER_RE = re.compile(r'\d+')
 # A plan label at the start of a MIP title ("Improvement Plan — ", "Micro-Improvement Plan: ", "MIP for "),
-# removed before the title is saved; the rest is "[challenge], [school or organisation]".
+# removed before the title is saved; the rest is the challenge (titles saved before saathi_bot.py NOTE 50 also
+# name the school or organisation).
 MIP_TITLE_LABEL_RE = re.compile(
     r'^\s*(?:(?:micro[\s-]*)?improvement\s+plan|mip)(?:\s*[—–:|-]\s*|\s+(?:for|on)\s+|\s*$)',
     re.IGNORECASE,
@@ -295,7 +298,7 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
     '- a celebratory report or story of this MIP can be made only after it is completed. If the user asks for one, '
     'handle the rest of their message as usual (a completion they report comes first: once complete_mip returns '
     '"saved", follow the completion rules instead of this line); about the report, say only this, in their language: '
-    '"You can create the celebratory report once your [title] MIP is completed. When you\'ve finished it, tell me '
+    '"You can create the celebratory report once your **[title]** MIP is completed. When you\'ve finished it, tell me '
     'here." Do not write, offer or outline that report or story, or a template, outline or draft of it'
 )
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
@@ -360,6 +363,13 @@ DOWNLOAD_FILE_TOOL_NAME = 'download_file'
 # Internal extra_content key on a download_file call let through in a turn holding retrieved text: the download
 # handler then checks again before it saves. Never sent to the client.
 UNTRUSTED_TURN_KEY = '_untrusted_turn'
+# Internal extra_content keys on a download_file call: the saved row of bot text that was streamed and whose chat
+# bubble is still open, so the download closes that bubble with this row's id. Never sent to the client.
+STREAMED_CHAT_ID_KEY = '_streamed_chat_id'        # text streamed with the download_file call itself
+OPEN_BUBBLE_CHAT_ID_KEY = '_open_bubble_chat_id'  # text streamed with an earlier tool call of the same turn
+# CompanyChat.other_params key: text the model sees in chat history after the row's message, never shown to the user
+# (the download message of a download whose files went on the streamed text's row; chat_utils).
+HISTORY_MESSAGE_KEY = 'history_message'
 MIP_COMPLETION_REFUSED_NOT_CLAIMED = 'NOT_CLAIMED'   # completing needs the user's completion claim first
 # Start or end tag of the marker around retrieved text (base_response_handler._wrap_retrieved_content), any case.
 # Neutralised in untrusted text so it can't close the marker early or open a fake one.
@@ -584,6 +594,8 @@ CHAT_HISTORY_LATEST_ID_KEY = 'latest_message_id'
 # through the channel layer with its own message type, handled by AsyncBaseConsumer.mip_check_ins_done.
 WS_EVENT_MIP_CHECK_INS_DONE = 'mip_check_ins_done'
 WS_CHANNEL_TYPE_MIP_CHECK_INS_DONE = 'mip.check_ins_done'
+# The saved CompanyChat id of a bot message, in the `text` of its (last) WebSocket frame
+WS_CHAT_ID_KEY = 'chat_id'
 # Keys on a check-in's channel-layer event (next to "type", never sent to the client): the chat and profile it was
 # written for. The socket drops it when it now serves another chat (AsyncBaseConsumer._check_in_is_for_this_chat).
 WS_CHANNEL_SESSION_KEY = 'session_id'
@@ -627,3 +639,12 @@ ADMIN_DATE_OPTION_LAST_30_DAYS = 'last_thirty_days'
 ADMIN_DATE_OPTION_LAST_MONTH = 'last_month'
 ADMIN_DATE_OPTION_SPECIFIC_DATES = 'select_date'
 ADMIN_DATE_OPTION_ON_DATE = 'on_date'
+
+# ── TTS pronunciations (chatbot/utils/audio_provider_utils.py apply_tts_pronunciations) ──
+# Key in a TextToSpeech Voice row's other_params: {term: spoken form}, e.g. {"MIP": "M I P"}. Only the text
+# sent to the TTS provider changes; the shown and saved message keeps the term as written.
+TTS_PRONUNCIATIONS_KEY = 'tts_pronunciations'
+# A term is 1 to this many ASCII letters or digits; longer or other terms are skipped.
+TTS_PRONUNCIATION_TERM_MAX_LENGTH = 32
+# Longest spoken form allowed; longer ones are skipped.
+TTS_PRONUNCIATION_VALUE_MAX_LENGTH = 100

@@ -3,7 +3,9 @@ from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import translate_and_send_message
+from chatbot.celery_tasks.handle_message import (
+    prepare_bot_message, send_bot_message, translate_and_send_message,
+)
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
     MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
@@ -12,7 +14,8 @@ from chatbot.constants.constants import (
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
-    WEB_SEARCH_TOOL_NAME,
+    WEB_SEARCH_TOOL_NAME, WS_CHAT_ID_KEY,
+    OPEN_BUBBLE_CHAT_ID_KEY, STREAMED_CHAT_ID_KEY,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -50,9 +53,12 @@ class BaseResponseHandler(ABC):
         self._executable_tools = {'search_knowledge_base'} | set(MIP_TOOL_NAMES)
         self._gateway_handled_tools = {WEB_SEARCH_TOOL_NAME, OPENROUTER_WEB_SEARCH_TOOL_NAME}
         self._metadata_tools = {'respond_to_user'}
+        # Set by get_error_message: this turn's reply is the error message (reset at the start of each turn).
+        self._turn_failed = False
 
     def get_error_message(self, company_bot, language):
         """Return (message, is_vernacular) — is_vernacular=True means message is already in target language."""
+        self._turn_failed = True
         try:
             vernacular = BotVernacular.objects.filter(company_bot=company_bot, language=language).first()
             if vernacular and vernacular.error_message:
@@ -302,6 +308,7 @@ class BaseResponseHandler(ABC):
         chat_session = ChatSession.objects.get(session=session_id)
         chunks = []
         is_function_call = False
+        self._turn_failed = False
         # Prompt version when the turn starts; saved on its bot rows and sent on its LLM calls (T05).
         kwargs['bot_history_id'] = self._bot_history_id(kwargs.get('company_bot'))
         early_return = self.check_early_return(chat_session, **kwargs)
@@ -368,7 +375,9 @@ class BaseResponseHandler(ABC):
         response = None
         streaming_completed = False
         turn_start_chat_id = None
+        llm_called = False
         if not is_function_call and not kwargs.get('skip_llm', False):
+            llm_called = True
             # Newest AI message before this turn: request ids go only to a message saved by this turn (T04).
             turn_start_chat_id = self._last_ai_chat_id(session_id)
             result = self.get_llm_response(**kwargs)
@@ -482,7 +491,27 @@ class BaseResponseHandler(ABC):
             self._update_last_chat_usage(
                 session_id, _usage_cost, request_ids=_llm_request_ids, after_chat_id=turn_start_chat_id,
             )
+        # Last, so the reply is already saved and sent and keeps this turn's usage and request ids.
+        if llm_called and not self._turn_failed:
+            self._send_pending_mip_help_note(chat_session, turn_start_chat_id, **kwargs)
         return process_result
+
+    def _send_pending_mip_help_note(self, chat_session, turn_start_chat_id, **kwargs):
+        """After a turn that called the LLM and saved a reply that is not the error message, send the chat's MIP help
+        note if it is owed (chatbot/services/mip/help_note.py). Never raises."""
+        try:
+            session_id = chat_session.session
+            last_ai_id = self._last_ai_chat_id(session_id)
+            if last_ai_id is None or (turn_start_chat_id is not None and last_ai_id <= turn_start_chat_id):
+                return   # no reply saved this turn
+            from chatbot.services.mip.help_note import send_pending_help_note
+            send_pending_help_note(
+                session_id, profile_id=kwargs.get('profile_id'), language=kwargs.get('language'),
+                company_bot=kwargs.get('company_bot'), channel_name=kwargs.get('channel_name'),
+                step=chat_session.current_step,
+            )
+        except Exception:
+            logger.exception('[mip] help note after the turn in session %s failed', chat_session.session)
 
     def analyze_response_for_postprocessing(self, response):
         """Analyze if response needs postprocessing - can be overridden by subclasses"""
@@ -616,6 +645,9 @@ class BaseResponseHandler(ABC):
         empty_respond_to_user_retried = False
         web_search_retried = False  # the general-knowledge line got its one web search retry this turn
         text_streamed = False  # any text of this turn already sent to the client
+        # Saved row of text streamed with an earlier tool call of this turn, whose bubble no stop frame has closed yet.
+        # Passed on only to a download_file call, which closes that bubble with this id. Lives for this turn only.
+        open_bubble_chat_id = None
         # T04: ids on every call of this turn, so each gateway ledger row joins to the chat.
         turn_id = uuid.uuid4().hex[:12]
         call_kind = 'answer'
@@ -689,6 +721,8 @@ class BaseResponseHandler(ABC):
             # respond_to_user call as made (for the web search retry). Internal: never leave the loop.
             parallel_calls = extra.pop('_tool_calls', None) if isinstance(extra, dict) else None
             respond_to_user_call = extra.pop('_respond_to_user_call', None) if isinstance(extra, dict) else None
+            # Saved row of text streamed with this response's tool call: internal, passed on only to a download (below).
+            streamed_chat_id = extra.pop(STREAMED_CHAT_ID_KEY, None) if isinstance(extra, dict) else None
 
             if not (isinstance(response_data, dict) and 'function_call' in response_data):
                 if isinstance(extra, dict) and extra.pop('_respond_to_user_handled', False):
@@ -801,6 +835,14 @@ class BaseResponseHandler(ABC):
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
+                if tool_name == DOWNLOAD_FILE_TOOL_NAME and (streamed_chat_id or open_bubble_chat_id):
+                    # The streamed text's bubble the download closes: text of this response (the files go on its row),
+                    # else text of an earlier tool call. Never both.
+                    extra = extra or {}
+                    if streamed_chat_id:
+                        extra[STREAMED_CHAT_ID_KEY] = streamed_chat_id
+                    else:
+                        extra[OPEN_BUBBLE_CHAT_ID_KEY] = open_bubble_chat_id
                 return self._with_turn_usage(
                     response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
@@ -873,6 +915,8 @@ class BaseResponseHandler(ABC):
             elif other.get('thinking'):
                 logger.warning(f'[tool_loop] thinking is on but tool call {tool_name} came back with no thinking blocks session={session_id}')
             current_messages = list(current_messages) + [assistant_turn] + tool_messages
+            if streamed_chat_id:
+                open_bubble_chat_id = streamed_chat_id  # this text's bubble stays open into the next call
 
             # T50: the tool list is not changed. The executed tool stays, so the list is the same on every call.
             current_tool_choice = 'auto' if current_tools else None
@@ -1258,7 +1302,7 @@ class BaseResponseHandler(ABC):
                         extra_content.update(turn_extra or {})
                         extra_content = self._without_new_chat_chip(extra_content)
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
-                        save_in_company_db(
+                        saved_row = save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
@@ -1267,7 +1311,8 @@ class BaseResponseHandler(ABC):
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
                                          extra_content={k: v for k, v in extra_content.items()
-                                                        if k != '_respond_to_user_handled'} or None)
+                                                        if k != '_respond_to_user_handled'} or None,
+                                         chat_id=getattr(saved_row, 'id', None))
                         return content, extra_content, 'stop'
                     else:
                         # LLM generated no text — signal _handle_gateway_response to retry with correction.
@@ -1278,9 +1323,10 @@ class BaseResponseHandler(ABC):
 
                 # Any other tool call — preamble was already sent to WS token-by-token; only save to DB
                 preamble_streamed = bool(accumulated_content)
+                preamble_row = None
                 if accumulated_content:
                     preamble = ''.join(accumulated_content)
-                    save_in_company_db(
+                    preamble_row = save_in_company_db(
                         session_id=session_id, profile_id=profile_id, initiated_by='AI',
                         message=preamble, chunks=None, status=ChatStatus.IN_PROGRESS, stage=None,
                         bot_history_id=bot_history_id,
@@ -1292,6 +1338,11 @@ class BaseResponseHandler(ABC):
                 if preamble_streamed:
                     # Signal to process_response handlers that text was already sent to WS
                     extra_for_tool['_text_streamed_to_ws'] = True
+                    # Its saved row: the tool loop passes it on only to a download, which closes the text's bubble
+                    # with this id.
+                    preamble_chat_id = getattr(preamble_row, 'id', None)
+                    if isinstance(preamble_chat_id, int):
+                        extra_for_tool[STREAMED_CHAT_ID_KEY] = preamble_chat_id
                 unoffered = self._is_unoffered_tool(tc['name'], tools, web_offered)  # T50
                 # Answered by the tool loop: the tools it runs, one not offered, or a refused download.
                 answered_by_loop = (tc['name'] in self._executable_tools or unoffered
@@ -1317,8 +1368,9 @@ class BaseResponseHandler(ABC):
             content = ''.join(accumulated_content)
             logger.info(f"[gateway] raw stream response: {content}")
             all_chunks = list(retrieved_chunks or []) + citation_chunks
+            saved_row = None
             if content:
-                save_in_company_db(
+                saved_row = save_in_company_db(
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
@@ -1327,7 +1379,8 @@ class BaseResponseHandler(ABC):
                 )
             sources = self._prepare_sources(all_chunks)
             extra_content = {**({'sources': sources} if sources else {}), **(turn_extra or {})} or None
-            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
+            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content,
+                             chat_id=getattr(saved_row, 'id', None))
             return content, extra_content, finish_reason or 'stop'
 
         except Exception as e:
@@ -1741,8 +1794,8 @@ class BaseResponseHandler(ABC):
         except Exception as e:
             logger.error(f'[_save_pending_text_conversion] failed: {e}')
 
-    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None):
-        """Send a chunk via channel layer to the WebSocket."""
+    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None, chat_id=None):
+        """Send a chunk via channel layer to the WebSocket. `chat_id` is the saved row of the message that ends here."""
         try:
             message_data = {
                 "type": "chat.message",
@@ -1756,6 +1809,8 @@ class BaseResponseHandler(ABC):
 
             if extra_content:
                 message_data["text"]["extra_content"] = extra_content
+            if chat_id is not None:
+                message_data["text"][WS_CHAT_ID_KEY] = chat_id
 
             async_to_sync(channel_layer.send)(channel_name, message_data)
 
@@ -1861,8 +1916,8 @@ class BaseResponseHandler(ABC):
 
     def save_message(self, session_id, profile_id, message, chunks,
                      status, translated_message, stage=None, other_params=None, bot_history_id=None):
-        """Save message to database"""
-        save_in_company_db(
+        """Save message to database; returns the saved row"""
+        return save_in_company_db(
             session_id=session_id,
             profile_id=profile_id,
             initiated_by='AI',
@@ -1888,6 +1943,14 @@ class BaseResponseHandler(ABC):
             extra_content=extra_content,
             is_bot_vernacular_message=is_bot_vernacular_message,
         )
+
+    def prepare_message(self, message, language, company_bot, extra_content=None, is_bot_vernacular_message=False):
+        """Translate without sending: (translated message or None, text to send, extra_content to send)"""
+        return prepare_bot_message(message, language, company_bot, extra_content, is_bot_vernacular_message)
+
+    def send_prepared(self, channel_name, text_to_send, step_number, extra_content=None, chat_id=None):
+        """Send a message made by prepare_message, with the id of its saved row"""
+        send_bot_message(channel_name, text_to_send, 'stop', step_number, extra_content, chat_id=chat_id)
 
     def get_chat_status(self, state_machine, company_bot):
         """Determine chat status based on state"""

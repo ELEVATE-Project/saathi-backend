@@ -52,10 +52,12 @@ MIP_MSG_START_DATE_BEFORE_CREATION = ('You said {date_given}. But this plan was 
                                       'choose {created_day_month} or a later day. Which day would you like to choose?')
 # ── MIP start date: the acknowledgement the bot relays once a start date is saved (chatbot/services/mip/tools.py) ──
 # {title} is Mip.title, {start_date} the date written out ("9 December 2026").
-MIP_MSG_START_DATE_SET = "Got it! Your {title} MIP starts {start_date}. I'll check in with you from here."
-MIP_MSG_START_DATE_SET_PAST = "Got it! Your {title} MIP started {start_date}. I'll check in with you from here."
-MIP_MSG_START_DATE_UNKNOWN = ("Got it! Your {title} MIP started {start_date}, the day it was made. "
+MIP_MSG_START_DATE_SET = "Got it! Your **{title}** MIP starts {start_date}. I'll check in with you from here."
+MIP_MSG_START_DATE_SET_PAST = "Got it! Your **{title}** MIP started {start_date}. I'll check in with you from here."
+MIP_MSG_START_DATE_UNKNOWN = ("Got it! Your **{title}** MIP started {start_date}, the day it was made. "
                               "I'll check in with you from here.")
+# The one-time help note, its own message right after the first start-date acknowledgement (chatbot/services/mip/help_note.py).
+MIP_MSG_HELP_NOTE = "I'm here to help with this MIP anytime. If you face a challenge or have a doubt, just ask me."
 # A saved start date is changed only after the user chose "Change it" and then gave a valid date.
 MIP_MSG_START_DATE_CHANGED = "Updated! I’ve changed your **{title}** MIP start date to **{start_date}**."
 # While a start date is saved (given by the user or the creation-day default): an unreadable or impossible date keeps
@@ -103,7 +105,7 @@ MIP_MSG_START_DATE_DEFAULTED_BEFORE_CREATION = (
     "Your plan was created on **{start_date}**, so I've set that day as the start date for **{title}**. You can "
     "change it anytime before the MIP is completed. I'll check in with you from here.")
 # The same, once the user has said the MIP is complete: the completion date is asked next, so no check-in line.
-MIP_MSG_START_DATE_SET_BEFORE_COMPLETION = 'Got it! Your {title} MIP started {start_date}.'
+MIP_MSG_START_DATE_SET_BEFORE_COMPLETION = 'Got it! Your **{title}** MIP started {start_date}.'
 # ── MIP completion, close and step progress: replies the bot relays when a change is refused
 # (chatbot/services/mip/completion.py). {end_date} / {start_date} are dates written out ("9 December 2026").
 MIP_MSG_COMPLETION_COMPLETED = 'This MIP was already completed on {end_date}, so it can no longer be changed.'
@@ -123,12 +125,12 @@ MIP_MSG_STEP_UNKNOWN = "This plan has no step {steps}. It has steps 1 to {count}
 MIP_MSG_COMPLETION_NOT_CLAIMED = "This MIP isn't marked as complete yet."
 # The congratulation the bot relays once complete_mip saved the completion date: the day the user gave, or (they
 # don't remember it) the day they said it was complete.
-MIP_MSG_COMPLETED = "Congratulations on completing your {title} MIP on {end_date}! That's a great achievement."
-MIP_MSG_COMPLETED_REPORTED_DAY = ("Congratulations on completing your {title} MIP! I've saved {end_date}, the day you "
+MIP_MSG_COMPLETED = "Congratulations on completing your **{title}** MIP on {end_date}! That's a great achievement."
+MIP_MSG_COMPLETED_REPORTED_DAY = ("Congratulations on completing your **{title}** MIP! I've saved {end_date}, the day you "
                                   'told me it was complete, as its completion date.')
 # ── MIP check-ins: the completion-date question used when the rule's template can't be used, e.g. it names
 # {end_date}, which is never saved while this is asked (chatbot/services/mip/check_in_messages.py) ──
-MIP_MSG_CHECK_IN_END_DATE_QUESTION = 'When did you complete your {title} MIP? An approximate date is fine.'
+MIP_MSG_CHECK_IN_END_DATE_QUESTION = 'When did you complete your **{title}** MIP? An approximate date is fine.'
 # ── MIP bot tools: results the bot gets when a tool can't run (chatbot/services/mip/tools.py) ──
 MIP_MSG_TOOL_NOT_ALLOWED = "This chat can't change that MIP."
 MIP_MSG_TOOL_NO_MIP = 'This chat has no MIP yet.'
