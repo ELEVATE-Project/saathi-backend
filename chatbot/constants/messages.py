@@ -76,6 +76,10 @@ MIP_MSG_START_DATE_ASK_NEW = "Sure! What date would you like to change your **{t
 # a guessed new date (e.g. "early next month") is proposed first; only a yes to it saves it ({start_date}: the
 # weekday and the day, e.g. "Monday, 4 January 2027"),
 MIP_MSG_START_DATE_CONFIRM_GUESS = "Did you mean **{start_date}**?"
+# a guessed new date kept on the "Would you like to change it?" question, or sent along with "Change it", is confirmed
+# the same way, with this text instead ({start_date}: the day, e.g. "4 January 2027"),
+MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE = ("I understood that you want to change your **{title}** MIP start date "
+                                             "to **{start_date}**. Is that correct?")
 # a new date with no single day ("early January") is never guessed: the user is asked for an exact date ({example}:
 # a date a week from today, never the saved one),
 MIP_MSG_START_DATE_ASK_EXACT = "Please provide a specific date, such as **{example}**."

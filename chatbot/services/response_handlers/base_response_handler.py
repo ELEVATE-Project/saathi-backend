@@ -9,7 +9,9 @@ from chatbot.celery_tasks.handle_message import (
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
     MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
-    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS, MIP_ON_LIMIT_KEY,
+    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS,
+    MIP_NEW_PLAN_OFFER_CUE_PATTERNS, MIP_NEW_PLAN_OFFER_KEEP_MARKER, MIP_NEW_PLAN_OFFER_PATTERNS,
+    MIP_NEW_PLAN_THIS_MIP_PATTERN, MIP_NEW_PLAN_TITLE_PLACEHOLDER, MIP_ON_LIMIT_KEY,
     MIP_OTHER_PARAMS_KEY, MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME, RETRIEVED_CONTENT_TAG_PATTERN,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
@@ -40,6 +42,21 @@ REFUSAL_FINISH_REASONS = ('content_filter', 'refusal')
 
 # Wrapper tags inside untrusted retrieved text (any case); see _wrap_retrieved_content.
 _WRAPPER_TAG = re.compile(RETRIEVED_CONTENT_TAG_PATTERN, re.IGNORECASE)
+
+# New-challenge offers in a chat that has a MIP (see _without_new_plan_chip / _without_new_plan_offer).
+_NEW_PLAN_OFFERS = tuple(re.compile(p) for p in MIP_NEW_PLAN_OFFER_PATTERNS)
+_NEW_PLAN_CUES = tuple(re.compile(p) for p in MIP_NEW_PLAN_OFFER_CUE_PATTERNS)
+_NEW_PLAN_THIS_MIP = re.compile(MIP_NEW_PLAN_THIS_MIP_PATTERN)
+# Sentence ends inside a line, a bare list number ("2.") that such a split leaves, and the ", or" between options in
+# one question.
+_SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
+_LIST_NUMBER = re.compile(r'^\d+[.)]$')
+_OR_CLAUSE = re.compile(r',\s+or\s+', re.IGNORECASE)
+# The lead-in of a dropped first option, kept for the next one ("Would you like to [work on another challenge], or go
+# deeper?" → "Would you like to go deeper?"), unless that option is a question of its own.
+_OPTION_LEAD_IN = re.compile(r'^((?:would you like to|do you want to|would you rather|shall we|you can|you could|'
+                             r'we can|we could)\s+)', re.IGNORECASE)
+_QUESTION_START = re.compile(r'^(?:would|do|does|is|are|shall|should|can|could|will|what|how|which)\b', re.IGNORECASE)
 
 
 class BaseResponseHandler(ABC):
@@ -767,6 +784,7 @@ class BaseResponseHandler(ABC):
                         continue
                     if not use_stream:
                         response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
+                        response_data = self._without_new_plan_offer(session_id, response_data, turn_extra)
                     return self._with_turn_usage(
                         response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
                 response_data, extra, finish = result
@@ -781,6 +799,7 @@ class BaseResponseHandler(ABC):
                     continue
                 if not use_stream:
                     response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
+                    response_data = self._without_new_plan_offer(session_id, response_data, turn_extra)
                 if self._needs_chips_follow_up(company_bot, current_tools, response_data, finish, use_stream):
                     chips = self._request_chips(
                         current_messages, response_data, company_bot=company_bot, session_id=session_id,
@@ -1646,27 +1665,142 @@ class BaseResponseHandler(ABC):
         return {**extra, QUICK_REPLY_CHIPS_KEY: kept}
 
     @staticmethod
-    def _without_new_plan_chip(session_id, chips):
+    def _new_plan_text(text, title=''):
+        """Text as the new-plan patterns read it: lower case, spaces collapsed, no '*', and the MIP's title replaced by
+        a placeholder (a title such as "Attendance Challenge" is this MIP, not a new one)."""
+        def normalized(value):
+            return ' '.join((value or '').replace('*', '').replace('\u2019', "'").split()).casefold()
+        text, title = normalized(text), normalized(title)
+        if title:
+            text = ' '.join(text.replace(title, f' {MIP_NEW_PLAN_TITLE_PLACEHOLDER} ').split())
+        return text
+
+    @classmethod
+    def _names_new_plan(cls, text, title=''):
+        """True if the text is about a new challenge or plan: an offer pattern matches and it says nothing about this
+        MIP ("this step", "your plan", "step 2", its title)."""
+        normalized = cls._new_plan_text(text, title)
+        return any(p.search(normalized) for p in _NEW_PLAN_OFFERS) and not _NEW_PLAN_THIS_MIP.search(normalized)
+
+    @classmethod
+    def _offers_new_plan_chip(cls, chip, title=''):
+        """A chip that offers a new challenge, plan or chat (a marker or an offer pattern)."""
+        if not isinstance(chip, str):
+            return False
+        normalized = cls._new_plan_text(chip, title)
+        return any(marker in normalized for marker in MIP_NEW_PLAN_CHIP_MARKERS) or cls._names_new_plan(chip, title)
+
+    @classmethod
+    def _offers_new_plan_sentence(cls, sentence, title=''):
+        """A reply sentence that offers a new challenge or plan: one of its options (split at ", or") names one, and
+        the sentence invites the user."""
+        options = _OR_CLAUSE.split(sentence)
+        if not any(cls._names_new_plan(option, title) for option in options):
+            return False
+        return any(p.search(cls._new_plan_text(part, title)) for part in [sentence, *options] for p in _NEW_PLAN_CUES)
+
+    @staticmethod
+    def _mip_title_in_chat(session_id):
+        """This chat's MIP title ('' if it has none), or None when the chat has no MIP or the lookup fails."""
+        try:
+            titles = list(Mip.objects.filter(chat_session__session=session_id)
+                          .order_by('created_at', 'pk').values_list('title', flat=True)[:1])
+        except Exception:
+            logger.exception(f'[tool_loop] MIP lookup for new-plan offers failed session={session_id}')
+            return None
+        return (titles[0] or '') if titles else None
+
+    @classmethod
+    def _without_new_plan_chip(cls, session_id, chips):
         """The chips without one that offers a new challenge, plan or chat, when this chat has a MIP (any status): a
         chat holds one MIP, and a new one needs a new chat (suggest_new_chat's button; a chip can't open a chat). The
         DB is read only when such a chip is there; if that read fails, the chips are kept."""
-        if not isinstance(chips, list):
+        if not isinstance(chips, list) or not any(cls._offers_new_plan_chip(chip) for chip in chips):
             return chips
-        kept = [chip for chip in chips
-                if not (isinstance(chip, str)
-                        and any(marker in ' '.join(chip.split()).casefold() for marker in MIP_NEW_PLAN_CHIP_MARKERS))]
+        title = cls._mip_title_in_chat(session_id)
+        if title is None:
+            return chips
+        kept = [chip for chip in chips if not cls._offers_new_plan_chip(chip, title)]
         if len(kept) == len(chips):
-            return chips
-        try:
-            has_mip = Mip.objects.filter(chat_session__session=session_id).exists()
-        except Exception:
-            logger.exception(f'[tool_loop] MIP lookup for new-plan chips failed session={session_id}')
-            return chips
-        if not has_mip:
             return chips
         logger.info(f'[tool_loop] dropped {len(chips) - len(kept)} new-plan chip(s) in a chat that has its MIP '
                     f'session={session_id}')
         return kept
+
+    @staticmethod
+    def _sentences(line):
+        """The sentences of one line; a list number ("2.") stays with the sentence after it."""
+        sentences = []
+        for part in _SENTENCE_END.split(line):
+            if sentences and _LIST_NUMBER.match(sentences[-1]):
+                sentences[-1] = f'{sentences[-1]} {part}'
+            else:
+                sentences.append(part)
+        return sentences
+
+    @classmethod
+    def _without_new_plan_sentence(cls, sentence, title):
+        """The sentence without its offer of a new challenge or plan: when it joins options with ", or", the options
+        that don't name one stay ("…go deeper into this, or work on another challenge?" → "…go deeper into
+        this?"); else '' (the whole sentence goes)."""
+        options = _OR_CLAUSE.split(sentence)
+        kept_at = [i for i, option in enumerate(options) if not cls._names_new_plan(option, title)]
+        if len(options) < 2 or not kept_at or len(kept_at) == len(options):
+            return ''
+        kept = [options[i].strip() for i in kept_at]
+        if kept_at[0] != 0:
+            lead_in = _OPTION_LEAD_IN.match(options[0].strip())
+            if lead_in and not _QUESTION_START.match(kept[0]):
+                kept[0] = lead_in.group(1) + kept[0]
+        text = ', or '.join(kept).rstrip(' .?!,')
+        if kept_at[-1] != len(options) - 1 and len(kept) == 1 and ', ' in text:
+            # The last option went: the list keeps its "or" ("go deeper, ask something else, or …" → "go deeper, or
+            # ask something else").
+            head, _, tail = text.rpartition(', ')
+            text = f'{head}, or {tail}'
+        stripped = sentence.rstrip()
+        end = stripped[-1] if stripped[-1:] in '.?!' else ''
+        return text[:1].upper() + text[1:] + end
+
+    def _without_new_plan_offer(self, session_id, text, turn_extra=None):
+        """The reply without a sentence offering a new challenge or plan, when this chat has a MIP (any status): a
+        new plan needs a new chat. Kept as it is: a reply that mentions a new chat (it points to where a new plan
+        goes), a suggest_new_chat reply (NEW_CHAT action), a chat with no MIP, a reply that would be left empty, or a
+        failed lookup. The DB is read only when such a sentence is there."""
+        if not isinstance(text, str) or not text \
+                or MIP_NEW_PLAN_OFFER_KEEP_MARKER in self._new_plan_text(text):
+            return text
+        if not any(self._offers_new_plan_sentence(sentence)
+                   for line in text.split('\n') for sentence in self._sentences(line)):
+            return text
+        action = (turn_extra or {}).get(MIP_ACTION_KEY)
+        if isinstance(action, dict) and action.get(MIP_ACTION_TYPE_KEY) == MIP_ACTION_NEW_CHAT:
+            return text
+        title = self._mip_title_in_chat(session_id)
+        if title is None:
+            return text
+        removed = 0
+        lines = []
+        for line in text.split('\n'):
+            sentences = []
+            for sentence in self._sentences(line):
+                if self._offers_new_plan_sentence(sentence, title):
+                    removed += 1
+                    sentence = self._without_new_plan_sentence(sentence, title)
+                    if not sentence:
+                        continue
+                sentences.append(sentence)
+            lines.append(' '.join(sentences))
+        if not removed:
+            return text
+        cleaned = re.sub(r'[ \t]+\n', '\n', '\n'.join(lines))
+        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+        if not cleaned:
+            logger.warning(f'[tool_loop] reply is only a new-plan offer — kept as it is session={session_id}')
+            return text
+        logger.info(f'[tool_loop] removed {removed} new-plan offer(s) from a reply in a chat that has its MIP '
+                    f'session={session_id}')
+        return cleaned
 
     def _accumulate_usage(self, accumulator, usage_cost):
         """Add a single call's usage_cost into a running accumulator dict."""
