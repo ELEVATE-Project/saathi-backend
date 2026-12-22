@@ -33,6 +33,12 @@ sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the c
   the downloads. When its download links change, the card is changed in place and one "report updated" line
   follows it, with the new downloads again (extra_content.mip_report_update), so they are at the bottom of a long
   chat. An edit of the text alone changes nothing in the chat.
+- Status lines before the card (_post_status_line): "your answers are saved" once the user has left Mitra with answers
+  (session_status IN_PROGRESS, PAUSED or RESUME, story not final), and "being prepared" while Mitra's chat is completed
+  and the story isn't final, or the story is final but has no PDF yet. One chat message per change of state
+  (extra_content.mip_report_status.line is compared with the newest one of the MIP); nothing for STARTED or a null
+  status, a declined report, an error, or once the card has a PDF. The MipStory row is not written, so the
+  REPORT_CONTINUE clock (its updated_at) is not restarted. Plain messages: the frontend needs nothing for them.
 - Mitra is called outside any lock, and the card's text is translated before the lock as well; the Mip row lock
   (common.locked_mip, as every MipStory writer takes) is held only for the writes. Everything is decided again on
   the locked rows: if they changed meanwhile, nothing is written.
@@ -56,17 +62,21 @@ from chatbot.celery_tasks.handle_message import translate_bot_message
 from chatbot.constants.constants import (
     DOWNLOAD_FILE_NAME_KEY, DOWNLOAD_KEY, EXTRA_CONTENT_KEY, INITIATED_BY_AI, LOGGER_NAME, MIP_FILE_DOCX,
     MIP_FILE_PDF, MIP_HISTORY_REASON_STORY_GENERATED, MIP_HISTORY_REASON_STORY_UPDATED, MIP_IDS_KEY, MIP_REPORT_KEY,
-    MIP_REPORT_MIP_ID_KEY, MIP_REPORT_UPDATE_KEY, MIP_STORY_FILE_SOURCE_UPDATED_AT, MIP_STORY_SYNC_DECLINED, MIP_STORY_SYNC_ERROR_BAD_RESPONSE,
+    MIP_REPORT_LINE_ANSWERS_SAVED, MIP_REPORT_LINE_BEING_PREPARED, MIP_REPORT_MIP_ID_KEY, MIP_REPORT_STATUS_KEY,
+    MIP_REPORT_STATUS_LINE_KEY, MIP_REPORT_UPDATE_KEY, MIP_STORY_FILE_SOURCE_UPDATED_AT, MIP_STORY_SYNC_DECLINED, MIP_STORY_SYNC_ERROR_BAD_RESPONSE,
     MIP_STORY_SYNC_ERROR_DATABASE, MIP_STORY_SYNC_ERROR_FORBIDDEN, MIP_STORY_SYNC_ERROR_MIP_NOT_FOUND,
     MIP_STORY_SYNC_ERROR_NOT_CONFIGURED, MIP_STORY_SYNC_ERROR_NOT_FOUND, MIP_STORY_SYNC_ERROR_UNAUTHORIZED,
     MIP_STORY_SYNC_ERROR_UNAVAILABLE, MIP_STORY_SYNC_GENERATED, MIP_STORY_SYNC_IN_PROGRESS, MIP_STORY_SYNC_NONE,
     MIP_STORY_SYNC_CACHE_PREFIX, MIP_STORY_SYNC_PREPARING, MIP_STORY_SYNC_QUIET_SECONDS,
     MIP_STORY_SYNC_THROTTLE_SECONDS, MIP_STORY_SYNC_TIMEOUT_SECONDS, MIP_STORY_SYNC_UPDATED, MIP_STORY_URL_PREFIXES,
     MIP_TAG_STORY_GENERATED,
-    MITRA_MEDIA_TYPE_DOCX, MITRA_MEDIA_TYPE_PDF, MITRA_SESSION_STATUS_COMPLETED, MITRA_STORY_STAGE_COMPLETED,
-    MITRA_STORY_STAGE_PENDING,
+    MITRA_MEDIA_TYPE_DOCX, MITRA_MEDIA_TYPE_PDF, MITRA_SESSION_STATUS_COMPLETED, MITRA_SESSION_STATUSES_ANSWERED,
+    MITRA_STORY_STAGE_COMPLETED, MITRA_STORY_STAGE_PENDING,
 )
-from chatbot.constants.messages import MIP_MSG_STORY_READY, MIP_MSG_STORY_UPDATED, MIP_STORY_REPORT_FILE_NAME
+from chatbot.constants.messages import (
+    MIP_MSG_STORY_PREPARING, MIP_MSG_STORY_READY, MIP_MSG_STORY_SAVED, MIP_MSG_STORY_UPDATED,
+    MIP_STORY_REPORT_FILE_NAME,
+)
 from chatbot.models import ChatStatus, CompanyChat, Mip, MipStory, Profile
 from chatbot.models.enums import MipStatus, MipStoryProvider, MipStoryStatus
 from chatbot.services.mip import check_in_engine
@@ -83,6 +93,9 @@ logger = logging.getLogger(LOGGER_NAME)
 _LANGUAGE_MAX = MipStory._meta.get_field('language').max_length
 _STORY_FIELDS = ['status', 'story_text', 'files', 'language', 'generated_at', 'updated_at']
 _CARD_FILTER = f'other_params__{EXTRA_CONTENT_KEY}__{MIP_REPORT_KEY}__{MIP_REPORT_MIP_ID_KEY}'
+_STATUS_FILTER = f'other_params__{EXTRA_CONTENT_KEY}__{MIP_REPORT_STATUS_KEY}__{MIP_REPORT_MIP_ID_KEY}'
+_STATUS_LINE_TEXTS = {MIP_REPORT_LINE_ANSWERS_SAVED: MIP_MSG_STORY_SAVED,
+                      MIP_REPORT_LINE_BEING_PREPARED: MIP_MSG_STORY_PREPARING}
 _STAGES = (MITRA_STORY_STAGE_PENDING, MITRA_STORY_STAGE_COMPLETED)
 
 # What happens to a story under the lock (see _action).
@@ -96,6 +109,7 @@ class StorySyncResult(NamedTuple):
     has_pdf: bool = False            # the saved report has a PDF
     changed: bool = False            # the story or the chat was changed
     error: str | None = None         # a MIP_STORY_SYNC_ERROR_* code; nothing was changed
+    session: str | None = None       # the Mitra session this answer was read for (None when Mitra wasn't read)
 
 
 class MitraStory(NamedTuple):
@@ -168,10 +182,12 @@ def sync_story(mip_id, profile, token, timeout=None):
     """Bring `profile`'s report for MIP `mip_id` up to date with Mitra: a StorySyncResult. `token` is the caller's
     login token; `timeout` (seconds) limits Mitra's GET (default MITRA_TIMEOUT_SECONDS)."""
     try:
-        return _sync(mip_id, profile, token, timeout)
+        result = _sync(mip_id, profile, token, timeout)
     except DatabaseError:   # a read before the lock; the writes have their own handler
         logger.exception('[mip] MIP %s: reading the report for the sync failed; nothing changed', mip_id)
         return StorySyncResult(MIP_STORY_SYNC_NONE, error=MIP_STORY_SYNC_ERROR_DATABASE)
+    _post_status_line(mip_id, profile, result)
+    return result
 
 
 def _sync(mip_id, profile, token, timeout=None):
@@ -202,7 +218,7 @@ def _sync(mip_id, profile, token, timeout=None):
     if result.changed:
         logger.info('[mip] MIP %s: report synced, session %s: %s (Mitra %s, PDF %s)',
                     mip_id, session, result.state, result.mitra_status, result.has_pdf)
-    return result
+    return result._replace(session=session)
 
 
 # ── Mitra's answer ───────────────────────────────────────────────────────────
@@ -348,12 +364,17 @@ def _translated_texts(mip, story, found):
         message = MIP_MSG_STORY_UPDATED.format(title=mip.title)
     else:
         return {}   # the card's links stay: nothing is posted
+    return {message: _translate(mip, message)}
+
+
+def _translate(mip, message):
+    """`message` in the report's language, or None (English, or the translation failed: it is saved in English)."""
     try:
         translated, _ = translate_bot_message(message, story_language(mip), mip.chat_session.company_bot)
     except Exception:
         logger.exception('[mip] MIP %s: translating the report message failed; it is saved in English', mip.pk)
-        translated = None
-    return {message: translated}
+        return None
+    return translated
 
 
 # ── Under the lock ───────────────────────────────────────────────────────────
@@ -456,6 +477,74 @@ def _save_message(mip, message, extra_content, texts):
 
 def _card_query(mip):
     return CompanyChat.objects.filter(session=mip.chat_session.session, **{_CARD_FILTER: mip.pk})
+
+
+# ── Status lines before the card ─────────────────────────────────────────────
+
+def _status_line(result):
+    """The status line this sync result calls for (a MIP_REPORT_LINE_*), or None."""
+    if result.error:
+        return None
+    if result.state == MIP_STORY_SYNC_IN_PROGRESS and result.mitra_status in MITRA_SESSION_STATUSES_ANSWERED:
+        return MIP_REPORT_LINE_ANSWERS_SAVED
+    if result.state == MIP_STORY_SYNC_PREPARING or (result.state == MIP_STORY_SYNC_GENERATED and not result.has_pdf):
+        return MIP_REPORT_LINE_BEING_PREPARED
+    return None
+
+
+def _post_status_line(mip_id, profile, result):
+    """
+    Post the status line `result` calls for, once per change of state: when the newest line of this MIP isn't the
+    same. Same order as the card: decide and translate before the lock, decide again on the locked rows. The
+    MipStory isn't written. A database error is logged and nothing is posted (the next sync tries again).
+    """
+    line = _status_line(result)
+    if line is None:
+        return
+    try:
+        mip = Mip.objects.select_related('chat_session', 'chat_session__company_bot').filter(pk=mip_id).first()
+        if mip is None or not _line_due(mip, _story(mip), profile, result, line):
+            return
+        message = _STATUS_LINE_TEXTS[line].format(title=mip.title)
+        texts = {message: _translate(mip, message)}
+        with transaction.atomic():
+            try:
+                mip = locked_mip(mip_id)
+            except Mip.DoesNotExist:
+                return
+            if not _line_due(mip, _story(mip), profile, result, line):
+                return
+            extra = {MIP_IDS_KEY: [mip.pk], MIP_REPORT_STATUS_KEY: {MIP_REPORT_MIP_ID_KEY: mip.pk,
+                                                                     MIP_REPORT_STATUS_LINE_KEY: line}}
+            _save_message(mip, message, extra, texts)
+        logger.info('[mip] MIP %s: report status line %s posted', mip_id, line)
+    except DatabaseError:
+        logger.exception('[mip] MIP %s: posting the report status line failed; nothing posted', mip_id)
+
+
+def _line_due(mip, story, profile, result, line):
+    """True when `line` should be posted for these rows: the caller's completed MIP, its story still as the sync
+    left it (the session Mitra was read for; IN_PROGRESS, or GENERATED without a PDF), and the MIP's newest line a
+    different one."""
+    if not is_session_owner(mip.chat_session, profile) or mip.status != MipStatus.COMPLETED or story is None \
+            or story.provider != MipStoryProvider.MITRA or not story.external_session_id:
+        return False
+    generated = result.state == MIP_STORY_SYNC_GENERATED
+    if story.status != (MipStoryStatus.GENERATED if generated else MipStoryStatus.IN_PROGRESS):
+        return False
+    if story.external_session_id != result.session:
+        return False   # another session since Mitra was read
+    if generated and _links(story.files if isinstance(story.files, dict) else {})[0]:
+        return False   # the PDF came meanwhile: the card says it
+    return _last_status_line(mip) != line
+
+
+def _last_status_line(mip):
+    """The line the MIP's newest status message said, or None."""
+    other_params = (CompanyChat.objects.filter(session=mip.chat_session.session, **{_STATUS_FILTER: mip.pk})
+                    .order_by('-created_at', '-pk').values_list('other_params', flat=True).first())
+    status = ((other_params or {}).get(EXTRA_CONTENT_KEY) or {}).get(MIP_REPORT_STATUS_KEY)
+    return status.get(MIP_REPORT_STATUS_LINE_KEY) if isinstance(status, dict) else None
 
 
 # ── Results ──────────────────────────────────────────────────────────────────

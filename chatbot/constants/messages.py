@@ -161,6 +161,12 @@ MIP_MSG_STORY_REPORT_KEPT = ("Your celebratory report for your {title} MIP is al
 MIP_MSG_STORY_READY = 'Your celebratory report for your {title} MIP is ready! You can download it below.'
 MIP_MSG_STORY_UPDATED = ('Your celebratory report for your {title} MIP has been updated. You can download the latest '
                          'version below.')
+# Status lines the story sync posts before the card (story 2107 "leaving before a story exists"; "being prepared"
+# is from the plan, not the message catalogue).
+MIP_MSG_STORY_SAVED = ('Your answers are saved. You can continue your celebratory report for your {title} MIP '
+                       'whenever you like.')
+MIP_MSG_STORY_PREPARING = ('Thank you for sharing your improvement journey! Your celebratory report for your {title} '
+                           "MIP is being prepared. It will appear here in this chat once it's ready.")
 MIP_STORY_REPORT_FILE_NAME = '{title} - celebratory report'   # the card's download file name (without .pdf / .docx)
 # Same words as MIP_CONTEXT_REPORT_NOT_YET_LINE in constants.py (the facts block until the MIP is completed).
 MIP_MSG_STORY_NOT_COMPLETED = ("You can create the celebratory report once your {title} MIP is completed. When "

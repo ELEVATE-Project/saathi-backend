@@ -159,6 +159,32 @@
     or a cache error, changes nothing and never stops the history from loading; the next load tries again.
   - Nothing in Celery or on the WebSocket calls Mitra, and the token is never stored or logged.
   - No response shape changes: the page can just hold the new card or "updated" message.
+- **Report status messages and wording** (`story_sync.py`, `mip_check_in_rules.py`). Before the report card exists,
+  the same sync posts a plain bot message when the state changes, once per state (a newer one of the same MIP is
+  not repeated; nothing is written to `MipStory`, so the "continue" reminder clock is not restarted). They are
+  translated into the chat language, and carry `extra_content {mip_ids, mip_report_status {mip_id, line}}` with
+  `line` `ANSWERS_SAVED` or `BEING_PREPARED` (the frontend needs nothing for them):
+  - "Your answers are saved. You can continue your celebratory report for your {title} MIP whenever you like."
+    when Mitra's `session_status` is IN_PROGRESS, PAUSED or RESUME and the story isn't final. Nothing for STARTED
+    or a null status.
+  - "Thank you for sharing your improvement journey! Your celebratory report for your {title} MIP is being
+    prepared. It will appear here in this chat once it's ready." when Mitra's chat is COMPLETED but the story isn't
+    final, or the story is final but has no PDF yet. The report card follows once the PDF arrives.
+  - A status line makes the chat "not quiet" for that open (as the card does), so a due check-in comes at the next
+    open after 5 minutes.
+  - **Check-in wording:** `REPORT_REMINDER` and `REPORT_CONTINUE` now say "your {title} MIP" (catalogue §12, §16).
+    Chips and the weekly cadence are unchanged. The check-in writer bot's notes for the repeat reminder follow the
+    catalogue's §13 shape. The Saathi prompt has one more bullet in the report section: if the user asks about the
+    report while it is being prepared, the reply says so, with no tool.
+  - **Data to sync** (dry run first; each prints only these differences): `sync_saathi_bot.py` (two rule texts + the
+    prompt bullet) and `sync_saathi_mip_check_in_bot.py` (the writer notes). Pass the same `--provider` the
+    environment already uses: the scripts' default (`openrouter`) differs from a database set to `anthropic`, and
+    the dry run shows it as a gateway provider/model change.
+  - **QA note (cadence):** in Django admin, *MIP check-in rules*, `REPORT_REMINDER` / `REPORT_CONTINUE` can be set to
+    `EVERY_N_DAYS` (e.g. 1, 2 or 3) or `DAY_OFFSETS` `[1, 2, 9, 16]` with `max_asks` 4 (the catalogue's cadence),
+    with no code change. At most one ask per MIP per day. An edit applies from the next date the engine works out,
+    so for an existing MIP set its `next_check_in_on` to today. The next `sync_saathi_bot.py --apply` puts the
+    weekly setting back.
 - No other API changes. Admin: the MIP page shows the new start-date attempts, completion and
   closure fields. Changing a MIP's status, tracking-declined flag or dates there recalculates
   its next check-in (a paused, closed or declined MIP gets none), unless the same save sets

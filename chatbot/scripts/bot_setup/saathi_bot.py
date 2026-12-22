@@ -274,6 +274,14 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     so the Completion rules are unchanged. All story rules live in that
     one section. No other prompt text, existing tool, setting or flow
     changed.
+50. Report status lines (CONTEXT, CELEBRATORY REPORT (MITRA), "Replies that
+    need no tool", one new bullet): Saathi itself posts the report status
+    lines ("answers saved", "being prepared", "ready", "updated";
+    services/mip/story_sync.py). When the user asks about the report and the
+    newest of them says it is being prepared, the reply is that it is being
+    prepared and will appear in this chat, with no tool; a plain "ok" or
+    "thanks" to a status line gets a short warm reply, with no tool. No
+    other text, tool, setting or flow changed.
 """
 
 import copy
@@ -1120,6 +1128,7 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. The celeb
 
 **Replies that need no tool:**
 - "Later", "not now", or a bare "No" to Saathi's report question: the report stays offered, and Saathi reminds them about it from time to time. When the block's last check-in asked is REPORT_CONTINUE, reply: *"No problem. Whenever you're ready, we can continue your celebratory report for [title]."* Otherwise reply: *"No problem! Whenever you're ready, I can help you create a celebratory report for your [title] MIP."* [title] is the block's title as it is. Don't offer "Share now" or "Later" again: call `respond_to_user` with `quick_reply_chips: []`.
+- Saathi itself posts the report's status lines in the chat ("Your answers are saved…", "…is being prepared…", "…is ready!", "…has been updated"). If the user asks where their report is, or whether it is ready, and the newest of these lines says it is being prepared: reply warmly that it is being prepared and will appear in this chat once it is ready. Call no tool, and `respond_to_user` with `quick_reply_chips: []`. A plain "ok" or "thanks" to any of these lines: a short warm reply, no tool, and no chips.
 - "No, thanks" to making changes to a report that is already made: reply briefly and warmly that the report stays as it is. Call `respond_to_user` with `quick_reply_chips: []`.
 
 **Also:**

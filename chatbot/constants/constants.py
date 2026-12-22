@@ -636,6 +636,13 @@ MIP_REPORT_MIP_ID_KEY = 'mip_id'
 # mip_report_update: {mip_id}}. It repeats the new downloads, so they are at the bottom of a long chat; it is not
 # the card (no mip_report), and the plan's file name is never taken from it.
 MIP_REPORT_UPDATE_KEY = 'mip_report_update'
+# extra_content of the status lines the sync posts before the report card exists: {mip_ids, mip_report_status:
+# {mip_id, line}}. `line` is what was said, so the next sync posts a line only when the state changed. Plain messages:
+# the frontend needs nothing for them.
+MIP_REPORT_STATUS_KEY = 'mip_report_status'
+MIP_REPORT_STATUS_LINE_KEY = 'line'
+MIP_REPORT_LINE_ANSWERS_SAVED = 'ANSWERS_SAVED'    # the user left Mitra with answers saved (story 2107)
+MIP_REPORT_LINE_BEING_PREPARED = 'BEING_PREPARED'  # Mitra's chat is done, the report (its PDF) isn't there yet
 # MipStory.files key next to "pdf" / "docx": Mitra's story.updated_at for the saved story, compared with the next GET's.
 MIP_STORY_FILE_SOURCE_UPDATED_AT = 'source_updated_at'
 MIP_STORY_URL_PREFIXES = ('http://', 'https://')   # a file URL from Mitra is used only when it starts with one of these
@@ -643,6 +650,8 @@ MIP_STORY_URL_PREFIXES = ('http://', 'https://')   # a file URL from Mitra is us
 MITRA_STORY_STAGE_PENDING = 'PENDING'
 MITRA_STORY_STAGE_COMPLETED = 'COMPLETED'   # the story is final (Mitra: use this, not session_status)
 MITRA_SESSION_STATUS_COMPLETED = 'COMPLETED'
+# Mitra's session_status values that mean the user has answered something and left (STARTED and null mean nothing yet).
+MITRA_SESSION_STATUSES_ANSWERED = ('IN_PROGRESS', 'PAUSED', 'RESUME')
 MITRA_MEDIA_TYPE_PDF = 'application/pdf'
 MITRA_MEDIA_TYPE_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 # sync_story's state: what Saathi knows about the report after the sync.
