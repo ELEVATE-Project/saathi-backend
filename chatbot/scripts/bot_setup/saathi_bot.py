@@ -300,6 +300,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     for a completed or closed MIP. The backend also drops such chips and
     sentences. Chats without a MIP and drafts unchanged. Tools and
     settings unchanged.
+56. Saved start date, Keep it / Change it (set_mip_start_date
+    change_choice description): a new date in the user's message is
+    sent with change_choice "change" as start_date. The backend keeps a
+    new date given before the question and saves it on "Change it", so
+    the date is not asked again. Prompt text and settings unchanged.
 """
 
 import copy
@@ -1619,7 +1624,7 @@ TOOL_CONTEXT = {
                         'change_choice': {
                             'type': 'string',
                             'enum': ['keep', 'change'],
-                            'description': "Only when a start date is already saved. 'keep' when the user chose to keep it (\"Keep it\"); 'change' when they chose to change it (\"Change it\") or said they want to change the start date. Send it without a date. Call it as soon as they answer, before any reply: the question for the new date comes from the result.",
+                            'description': "Only when a start date is already saved. 'keep' when the user chose to keep it (\"Keep it\"); 'change' when they chose to change it (\"Change it\") or said they want to change the start date. Send it without a date, unless the user's message names a new date: then send that date as start_date too. Call it as soon as they answer, before any reply: the next message comes from the result.",
                         },
                     },
                     'required': [

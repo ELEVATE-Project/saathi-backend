@@ -305,11 +305,14 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
 # MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
 MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
 # extra_content key on the bot message that asked "Would you like to change it?" (chips Keep it / Change it); its value
-# is the MIP id. change_choice "change" asks for the new date only while that question is open.
+# is the MIP id. While that question is open, change_choice "change" saves the new date it keeps
+# (start_date_proposed) or asks for the new date.
 MIP_START_DATE_CHANGE_ASKED_KEY = 'start_date_change_asked'
 # extra_content key on the bot message that proposed a guessed new start date ("Did you mean ...?"); its value is that
 # date (YYYY-MM-DD), for the MIP in start_date_new_date_asked. Only that exact date, sent without start_date_guessed
-# while this message is the chat's latest bot message, is saved. Every other start-date reply sets it to None.
+# while this message is the chat's latest bot message, is saved. On the "Would you like to change it?" message it is
+# the new date the user gave before that question (or None): "Change it" saves it while that message is the chat's
+# latest bot message. Every other start-date reply sets it to None.
 MIP_START_DATE_PROPOSED_KEY = 'start_date_proposed'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
@@ -327,8 +330,9 @@ MIP_START_DATE_EXAMPLE_DAYS_AHEAD = 7   # the example in "Please provide a speci
 # themselves come from the tool's results. {day}: weekday and date of a proposed date, {iso}: that date as YYYY-MM-DD.
 MIP_CONTEXT_START_DATE_OPEN_CHANGE = (
     '- open start-date question: your last start-date message asked whether to change the saved start date (Keep it '
-    '/ Change it). If the user answers it, call set_mip_start_date with change_choice before you reply; the next '
-    'question comes from its result. Never write that question yourself'
+    '/ Change it). If the user answers it, call set_mip_start_date with change_choice before you reply; if their '
+    'answer also gives a new date ("make it [date] instead"), send that date as start_date with change_choice '
+    f'"{MIP_START_DATE_CHOICE_CHANGE}". The next message comes from its result. Never write that question yourself'
 )
 MIP_NEW_START_DATE_RULE = (
     'a calendar date the user wrote as start_date; a day worked out from today (today, tomorrow, a weekday, this or '
