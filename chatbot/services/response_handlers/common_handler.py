@@ -1010,8 +1010,9 @@ class CommonResponseHandler(BaseResponseHandler):
 
         In a chat whose latest MIP is still open (no end date), or that is at its MIP limit, the
         download is a later download of the chat's MIP (creation.update_mip_from_download), even when
-        the limit leaves room for another: created=False, edited=True when the plan or title
-        changed, and no question, so the start-date question is not asked again.
+        the limit leaves room for another: created=False, edited=True when the plan changed (the
+        saved title is kept, whatever title the model sent), and no question, so the start-date
+        question is not asked again.
 
         The ask is claimed (recorded) right after creation, before the download message and the
         question go out: the next question moves to tomorrow, so nothing else (the chat-open
@@ -1047,10 +1048,12 @@ class CommonResponseHandler(BaseResponseHandler):
             )
             if edit is None:
                 return None
+            # The saved title, not the one the model sent: the edit keeps the saved title, and save_mip_files
+            # saves the files only when the plan matches what is saved.
             return MipFollowup(
                 mip=edit.mip, question=None,
                 extra={MIP_IDS_KEY: [edit.mip.pk], **mip_indicator_extra(session_id, mip_tag(edit.mip.status))},
-                created=False, edited=edit.edited, plan=content,
+                created=False, edited=edit.edited, plan={**content, 'title': edit.mip.title},
             )
 
         rule = mip.next_check_in_rule
