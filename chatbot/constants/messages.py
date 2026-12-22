@@ -159,8 +159,8 @@ MIP_MSG_STORY_REPORT_KEPT = ("Your celebratory report for your {title} MIP is al
 # The report card, posted by the story sync (story_sync.py) once Mitra's report has a PDF, and the line added below
 # the chat when an edit in Mitra changed the card's downloads (not in the message catalogue; wording agreed with Vinod).
 MIP_MSG_STORY_READY = 'Your celebratory report for your {title} MIP is ready! You can download it below.'
-MIP_MSG_STORY_UPDATED = ('Your celebratory report for your {title} MIP has been updated. The download links above now '
-                         'have the latest version.')
+MIP_MSG_STORY_UPDATED = ('Your celebratory report for your {title} MIP has been updated. You can download the latest '
+                         'version below.')
 MIP_STORY_REPORT_FILE_NAME = '{title} - celebratory report'   # the card's download file name (without .pdf / .docx)
 # Same words as MIP_CONTEXT_REPORT_NOT_YET_LINE in constants.py (the facts block until the MIP is completed).
 MIP_MSG_STORY_NOT_COMPLETED = ("You can create the celebratory report once your {title} MIP is completed. When "

@@ -2,10 +2,10 @@
 Saathi's client for Mitra, which writes the celebratory report for a MIP.
 
 Every Mitra call goes through this module:
-- create_session(token, context, language, return_url): POST the session API, returns Mitra's session id.
+- create_session(token, context, language, return_url): POST the create-session API, returns Mitra's session id.
   Every call makes a new session, and a POST retried after a timeout can make a second one, so this
   module never retries; the caller decides.
-- get_session(token, session, timeout=None): GET the session's progress, returns Mitra's JSON as is (the caller
+- get_session(token, session, timeout=None): GET the session API for the session's progress, returns Mitra's JSON as is (the caller
   maps it). `timeout` (seconds) replaces MITRA_TIMEOUT_SECONDS for this call, e.g. a shorter one on chat open.
 - build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
 - require_configured(token): raises MitraNotConfigured unless all three calls above could be made.
@@ -98,7 +98,7 @@ def create_session(token, context, language, return_url):
         'reference_from': settings.MITRA_REFERENCE_FROM,
         'language': language or DEFAULT_LANGUAGE,
     }
-    url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_SESSION_API_PATH)
+    url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_CREATE_SESSION_API_PATH)
     data, elapsed_ms = _call('POST', url, token, 201, 'create_session', json=body)
     session = data.get('session')
     if not isinstance(session, str) or not session.strip():  # a blank id would be stored and reused

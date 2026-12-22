@@ -31,7 +31,8 @@ sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the c
   answer without a stamp unless its files are new. A file that is missing from Mitra's answer keeps its last URL.
 - The report card: one chat message per MIP (extra_content.mip_report), posted once the report has a PDF, with
   the downloads. When its download links change, the card is changed in place and one "report updated" line
-  follows it. An edit of the text alone changes nothing in the chat.
+  follows it, with the new downloads again (extra_content.mip_report_update), so they are at the bottom of a long
+  chat. An edit of the text alone changes nothing in the chat.
 - Mitra is called outside any lock, and the card's text is translated before the lock as well; the Mip row lock
   (common.locked_mip, as every MipStory writer takes) is held only for the writes. Everything is decided again on
   the locked rows: if they changed meanwhile, nothing is written.
@@ -55,7 +56,7 @@ from chatbot.celery_tasks.handle_message import translate_bot_message
 from chatbot.constants.constants import (
     DOWNLOAD_FILE_NAME_KEY, DOWNLOAD_KEY, EXTRA_CONTENT_KEY, INITIATED_BY_AI, LOGGER_NAME, MIP_FILE_DOCX,
     MIP_FILE_PDF, MIP_HISTORY_REASON_STORY_GENERATED, MIP_HISTORY_REASON_STORY_UPDATED, MIP_IDS_KEY, MIP_REPORT_KEY,
-    MIP_REPORT_MIP_ID_KEY, MIP_STORY_FILE_SOURCE_UPDATED_AT, MIP_STORY_SYNC_DECLINED, MIP_STORY_SYNC_ERROR_BAD_RESPONSE,
+    MIP_REPORT_MIP_ID_KEY, MIP_REPORT_UPDATE_KEY, MIP_STORY_FILE_SOURCE_UPDATED_AT, MIP_STORY_SYNC_DECLINED, MIP_STORY_SYNC_ERROR_BAD_RESPONSE,
     MIP_STORY_SYNC_ERROR_DATABASE, MIP_STORY_SYNC_ERROR_FORBIDDEN, MIP_STORY_SYNC_ERROR_MIP_NOT_FOUND,
     MIP_STORY_SYNC_ERROR_NOT_CONFIGURED, MIP_STORY_SYNC_ERROR_NOT_FOUND, MIP_STORY_SYNC_ERROR_UNAUTHORIZED,
     MIP_STORY_SYNC_ERROR_UNAVAILABLE, MIP_STORY_SYNC_GENERATED, MIP_STORY_SYNC_IN_PROGRESS, MIP_STORY_SYNC_NONE,
@@ -421,7 +422,9 @@ def _post_card(mip, files, texts):
     card.other_params = other_params
     card.save(update_fields=['other_params', 'updated_at'])
     if _download_links(download) != _download_links(old_download):
-        _save_message(mip, MIP_MSG_STORY_UPDATED.format(title=mip.title), {MIP_IDS_KEY: [mip.pk]}, texts)
+        update = {MIP_IDS_KEY: [mip.pk], DOWNLOAD_KEY: dict(download),
+                  MIP_REPORT_UPDATE_KEY: {MIP_REPORT_MIP_ID_KEY: mip.pk}}
+        _save_message(mip, MIP_MSG_STORY_UPDATED.format(title=mip.title), update, texts)
 
 
 def _download_links(download):

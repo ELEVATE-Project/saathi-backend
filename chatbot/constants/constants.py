@@ -632,6 +632,10 @@ MIP_REPORT_OFFER_KEY = '_report_offer'
 # {download, mip_ids, mip_report: {mip_id}, mip_indicator}. saathi-frontend shows it as the report card.
 MIP_REPORT_KEY = 'mip_report'
 MIP_REPORT_MIP_ID_KEY = 'mip_id'
+# extra_content of the "report updated" line that follows the card when its downloads change: {mip_ids, download,
+# mip_report_update: {mip_id}}. It repeats the new downloads, so they are at the bottom of a long chat; it is not
+# the card (no mip_report), and the plan's file name is never taken from it.
+MIP_REPORT_UPDATE_KEY = 'mip_report_update'
 # MipStory.files key next to "pdf" / "docx": Mitra's story.updated_at for the saved story, compared with the next GET's.
 MIP_STORY_FILE_SOURCE_UPDATED_AT = 'source_updated_at'
 MIP_STORY_URL_PREFIXES = ('http://', 'https://')   # a file URL from Mitra is used only when it starts with one of these

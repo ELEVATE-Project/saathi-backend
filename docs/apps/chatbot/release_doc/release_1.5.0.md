@@ -272,7 +272,8 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     - `MITRA_FE_BASE_URL`: Mitra web app host (where the user is sent).
     - `MITRA_FLOW_ROUTE`: the Mitra flow that writes the report.
     - `MITRA_REFERENCE_FROM`: the `reference_from` value Mitra gave Saathi; sent when a session is created.
-    - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/`.
+    - `MITRA_CREATE_SESSION_API_PATH`: optional; empty means `/api/external/create-chat-session/` (the POST that creates a session).
+    - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/` (the GET `<path><session>/` that reads a session).
     - `MITRA_FE_LOGIN_PATH`: optional; empty means `/login`.
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
       1 to 300 means 10. Keep it at 20 or less: the user waits for the summary and the PUT in one
@@ -331,7 +332,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     | `MIP_DEFAULT_MAX_PER_CHAT` | `1` |
     | `MIP_SEND_STORY_CHECK_INS` | `false` |
     | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
-    | `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
+    | `MITRA_CREATE_SESSION_API_PATH`, `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
     | `SAATHI_FE_BASE_URL` | the Saathi frontend's address in that environment (https, no trailing `/`) |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
