@@ -312,8 +312,13 @@ MIP_START_DATE_CHANGE_ASKED_KEY = 'start_date_change_asked'
 # date (YYYY-MM-DD), for the MIP in start_date_new_date_asked. Only that exact date, sent without start_date_guessed
 # while this message is the chat's latest bot message, is saved. On the "Would you like to change it?" message it is
 # the new date the user gave before that question (or None): "Change it" saves it while that message is the chat's
-# latest bot message. Every other start-date reply sets it to None.
+# latest bot message (a guessed date is confirmed first, see start_date_proposed_guessed). Every other start-date
+# reply sets it to None.
 MIP_START_DATE_PROPOSED_KEY = 'start_date_proposed'
+# extra_content key on the "Would you like to change it?" message: True when the date it keeps (start_date_proposed)
+# was worked out by the model from the user's words (sent with start_date_guessed, e.g. "tomorrow"), else None. Then
+# "Change it" asks the user to confirm that date instead of saving it. Every other start-date reply sets it to None.
+MIP_START_DATE_PROPOSED_GUESSED_KEY = 'start_date_proposed_guessed'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
