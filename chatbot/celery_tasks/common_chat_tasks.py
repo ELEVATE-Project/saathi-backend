@@ -32,7 +32,7 @@ def save_in_company_db(
         sender = Profile.objects.filter(id=profile_id).first()
         receiver = Profile.objects.get(id=1)
 
-    CompanyChat.objects.create(
+    return CompanyChat.objects.create(
         message=message,
         translated_message=translated_message,
         chunks=_safe_json_dumps(chunks),

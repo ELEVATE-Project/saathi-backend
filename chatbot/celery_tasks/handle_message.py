@@ -1,7 +1,7 @@
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from chatbot.constants.constants import (
-    MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY, WS_CHANNEL_PROFILE_KEY, WS_CHANNEL_SESSION_KEY,
+    MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY, WS_CHANNEL_PROFILE_KEY, WS_CHANNEL_SESSION_KEY, WS_CHAT_ID_KEY,
 )
 from chatbot.constants.provider_slugs import CHIP_JOINED_TRANSLATION_PROVIDER_SLUGS
 from chatbot.models import RouteLanguageChoices, Voice, VoiceType
@@ -138,11 +138,11 @@ def translate_bot_message(accumulated_message, route, company_bot, extra_content
 
 
 def send_bot_message(current_channel_name, message, finish_reason, current_step_number, extra_content=None,
-                     session_id=None, profile_id=None):
+                     session_id=None, profile_id=None, chat_id=None):
     """
     Send a bot message, as it is, to the chat's WebSocket channel. `session_id` / `profile_id` (MIP check-ins) name
     the chat and profile the message is for; the socket drops it if it now serves another chat. They are not sent
-    to the client.
+    to the client. `chat_id` is the saved CompanyChat row of the message; it is sent in the frame's text.
     """
     event = {
         "type": "chat.message",
@@ -154,6 +154,8 @@ def send_bot_message(current_channel_name, message, finish_reason, current_step_
             "extra_content": extra_content
         },
     }
+    if chat_id is not None:
+        event["text"][WS_CHAT_ID_KEY] = chat_id
     if session_id is not None:
         event[WS_CHANNEL_SESSION_KEY] = session_id
     if profile_id is not None:
@@ -161,22 +163,31 @@ def send_bot_message(current_channel_name, message, finish_reason, current_step_
     async_to_sync(channel_layer.send)(current_channel_name, event)
 
 
-def translate_and_send_message(
-        accumulated_message, current_channel_name, current_step_number, finish_reason, route, company_bot,
-        extra_content=None, is_bot_vernacular_message=False
-):
-
+def prepare_bot_message(accumulated_message, route, company_bot, extra_content=None,
+                        is_bot_vernacular_message=False):
+    """
+    Translates a bot message without sending it, so a caller can save it first and send it with its row id.
+    Returns (translated message or None when no translation was needed, the text to send, extra_content to send).
+    """
     if _needs_translation(route, accumulated_message):
         translated_messages, extra_content = translate_bot_message(
             accumulated_message, route, company_bot, extra_content, is_bot_vernacular_message
         )
-        send_bot_message(current_channel_name, translated_messages, finish_reason, current_step_number, extra_content)
         logger.info(f"Translated message: %s", translated_messages)
-        return translated_messages
-    else:
-        logger.info(f"Sending  accumulated_message: %s", accumulated_message)
-        send_bot_message(current_channel_name, accumulated_message, finish_reason, current_step_number, extra_content)
-        return None
+        return translated_messages, translated_messages, extra_content
+    logger.info(f"Sending  accumulated_message: %s", accumulated_message)
+    return None, accumulated_message, extra_content
+
+
+def translate_and_send_message(
+        accumulated_message, current_channel_name, current_step_number, finish_reason, route, company_bot,
+        extra_content=None, is_bot_vernacular_message=False
+):
+    translated_message, text_to_send, extra_content = prepare_bot_message(
+        accumulated_message, route, company_bot, extra_content, is_bot_vernacular_message
+    )
+    send_bot_message(current_channel_name, text_to_send, finish_reason, current_step_number, extra_content)
+    return translated_message
 
 def get_language_code_from_route(route):
     route = route.strip()

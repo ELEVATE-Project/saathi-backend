@@ -43,6 +43,7 @@ from datetime import date
 from typing import NamedTuple
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Q
 from django.utils import timezone
 import json_repair
 
@@ -135,12 +136,17 @@ def previous_check_ins(mip, limit=MIP_CHECK_IN_PREVIOUS_LIMIT):
 
 
 def recent_conversation(mip, limit=MIP_CHECK_IN_CONVERSATION_LIMIT):
-    """The latest messages of the MIP's chat since the MIP was created, oldest first, as (speaker, English text)."""
+    """
+    The latest messages of the MIP's chat since the MIP was created, oldest first, as (speaker, English text).
+    Older rows tagged with this MIP are read too: the text streamed with its first download is saved before the
+    MIP and carries the download message (other_params.history_message).
+    """
+    tagged = Q(**{f'other_params__{EXTRA_CONTENT_KEY}__{MIP_IDS_KEY}__contains': [mip.pk]})
     rows = list(
         CompanyChat.objects
-        .filter(session=mip.chat_session.session, created_at__gte=mip.created_at)
+        .filter(Q(created_at__gte=mip.created_at) | tagged, session=mip.chat_session.session)
         .order_by('-created_at', '-id')
-        .values('receiver', 'message', 'translated_message')[:limit]
+        .values('receiver', 'message', 'translated_message', 'other_params')[:limit]
     )
     rows.reverse()
     lines = []
