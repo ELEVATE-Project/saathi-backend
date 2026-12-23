@@ -305,6 +305,12 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     sent with change_choice "change" as start_date. The backend keeps a
     new date given before the question and saves it on "Change it", so
     the date is not asked again. Prompt text and settings unchanged.
+57. Start-date chips (CONTEXT: Start date first bullet; chips exception):
+    while the start date is not given, no chips when Saathi asks it again
+    or reminds about it after another answer, and in any reply no chip
+    that gives, picks or sets the date (also when chips are asked for
+    afterwards). Example days are exact days, never a period. Tools,
+    settings and the saved-date flow unchanged.
 """
 
 import copy
@@ -1055,7 +1061,7 @@ Once a complete MIP is downloaded, Saathi saves it and tracks it in this chat. W
 - **The user asks for a new chat** ("Start a new chat", "open a new chat") without naming a new challenge: call no tool, and never say a new chat is ready or open: you can't open one from here. Say kindly that they can start one with **New chat** in the menu and begin there with their challenge or question; nothing from this chat (this MIP, its dates or progress) carries over, and this MIP stays saved here. Offer to keep helping with this MIP meanwhile. If they name a new challenge, call `suggest_new_chat` as above.
 
 **Start date** (while the block's start date says "not given yet"):
-- Saathi asks for the start date itself, right after the download and then once a day. When you ask for it yourself, ask in your own words, without chips: never offer date options.
+- Saathi asks for the start date itself, right after the download and then once a day. When you ask for it yourself, ask in your own words, without chips: never offer date options. This also holds when you ask it again or remind them of it after answering something else. An example you give is one exact day (today, tomorrow, or a day and month), never a period with no single day.
 - Read the user's reply in context, in any language: "today", "aaj", "tomorrow", "naale", "12 Dec", "next Monday", "on the 15th". Dates are written day before month (25/12 is 25 December), except a first start date in figures that could mean more than one day (see below).
 - **A clear date** (today, tomorrow, a named weekday, or a date written day before month; not a date in figures that could mean more than one day, see below) that fits what the user said, given as their start date and not asked about (see A question about a day below): call `set_mip_start_date` at once, with the date as YYYY-MM-DD.
 - **A guessed date**: a reply that could mean more than one day ("kal" can be yesterday or tomorrow, "next week", "early next month"), a numeric date that only works month first (12/15), or a date that doesn't fit the user's own words (they say they have already started but the date is after today, or that they will start but the date is before today). Don't save it yet. Propose one exact date, e.g. *"Did you mean Thursday, 10 December 2026?"*, and call `set_mip_start_date` only after the user says yes.
@@ -1378,7 +1384,7 @@ A complete turn looks like this:
 
 Set to an empty array `[]` only when the turn genuinely has no distinct next action to offer — for example mid-explanation content, or a turn that's purely informational with no decision point.
 
-**Exception — start-date questions:** while the CURRENT MIP block's start date says "not given yet", a question you write yourself about the start date (asking for the day, whether to set a day they asked about, or which day) always gets `quick_reply_chips: []`, even when it is a yes/no question: no "Yes" / "No" chips and no day chips (MIP Tracking, Start date).
+**Exception — start-date questions:** while the CURRENT MIP block's start date says "not given yet", a question you write yourself about the start date (asking for the day, asking again, reminding them of it after answering something else, whether to set a day they asked about, or which day) always gets `quick_reply_chips: []`, even when it is a yes/no question: no "Yes" / "No" chips and no day chips. In any other reply too, never offer a chip for the start date: no day or period chips, and no chip to pick, choose or set a date. A tapped chip sends only its words, which name no day, so the same question would come back: the user types the day. This also holds when you are asked afterwards for the chips of a reply (MIP Tracking, Start date).
 
 **Critical — chips never replace the question text.** Chips are shortcuts that let the user tap a common answer instead of typing. The full question must always be written in the plain-text response first. The chips appear below it as fast-reply options. Never write a short placeholder like "Which of these fits?" as a substitute for the real question. If a user had chips disabled, they must still be able to read and answer the question from the chat text alone.
 
