@@ -750,6 +750,12 @@ MIP_STORY_SYNC_TIMEOUT_SECONDS = 2      # Mitra's GET on chat open; the frontend
 MIP_STORY_SYNC_THROTTLE_SECONDS = 10    # at most one Mitra GET per MIP in this time (the history loads after each reply)
 MIP_STORY_SYNC_CACHE_PREFIX = 'mip:story_sync:'   # + the MIP id; the throttle's cache key
 MIP_STORY_SYNC_QUIET_SECONDS = 5       # no sync while the chat's newest message is younger: the reload after a reply
+# Mitra's failed calls are counted in the cache (chatbot/services/mip/mitra_client.py); the COUNT-th failure within the
+# window writes one ERROR line (error.log, Sentry). 403 and 404 are one user's session: not counted.
+MITRA_FAILURE_ALERT_COUNT = 5
+MITRA_FAILURE_ALERT_WINDOW_SECONDS = 600
+MITRA_FAILURE_CACHE_KEY = 'mitra:failures'
+MITRA_FAILURE_UNCOUNTED_STATUSES = (403, 404)
 # start_mip_story's "result" values.
 MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
 MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP

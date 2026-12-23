@@ -158,6 +158,13 @@
     timeout on this path (`MITRA_TIMEOUT_SECONDS` still applies to opening the report). A slow or failing Mitra,
     or a cache error, changes nothing and never stops the history from loading; the next load tries again.
   - Nothing in Celery or on the WebSocket calls Mitra, and the token is never stored or logged.
+  - **Logs and alert** (`mitra_client.py`). Every call that reaches Mitra writes one line to the `django` logger:
+    `[mitra] get_session mip=<id> session=<id> status=<code> ms=<n> ok` (INFO), or `... failed <error class> (<Mitra's
+    message>)` (WARNING; `status=-` when Mitra didn't answer). Search `error.log` / `/log-viewer/` for `[mitra]`.
+    Failed calls are counted in the cache (key `mitra:failures`, fixed 10-minute window). The 5th failure in a window
+    writes one `[mitra] ALERT` line at ERROR, which also goes to Sentry where `SENTRY_DSN` is set. 403 and 404 are one
+    user's session and are not counted. The numbers are constants in `constants.py` (`MITRA_FAILURE_*`). Every
+    report change in `MipStory` has a history reason (`MIP_HISTORY_REASON_STORY_*`).
   - No response shape changes: the page can just hold the new card or "updated" message.
 - **Report status messages and wording** (`story_sync.py`, `mip_check_in_rules.py`). Before the report card exists,
   the same sync posts a plain bot message when the state changes, once per state (a newer one of the same MIP is

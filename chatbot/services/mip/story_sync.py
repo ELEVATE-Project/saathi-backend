@@ -201,7 +201,7 @@ def _sync(mip_id, profile, token, timeout=None):
 
     session = story.external_session_id
     try:
-        found = _read_mitra(get_session(token, session, timeout=timeout), session)
+        found = _read_mitra(get_session(token, session, timeout=timeout, mip_id=mip_id), session)
     except MitraError as error:
         code = _error_code(error)
         logger.warning('[mip] MIP %s: report not synced, session %s (%s, Mitra status %s)',

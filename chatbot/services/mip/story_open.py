@@ -140,7 +140,7 @@ def _create(mip, story, provider, token, usage):
     return_url = f'{settings.SAATHI_FE_BASE_URL}/common-chat/{mip.chat_session.session}'
     language = story_language(mip)
     context = build_story_context(mip, usage_responses=usage)
-    session = create_session(token, context, language, return_url)
+    session = create_session(token, context, language, return_url, mip_id=mip.pk)
     if len(session) > _SESSION_ID_MAX:
         logger.error('[mip] MIP %s: Mitra session id has %d characters (limit %d); orphan session on Mitra',
                      mip.pk, len(session), _SESSION_ID_MAX)
