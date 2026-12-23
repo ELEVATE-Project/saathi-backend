@@ -105,6 +105,16 @@ an existing row inactive (never deletes it) and never creates one.
     and priority unchanged.
 11. PROGRESS_CHECK_IN inactive (is_active only): no weekly progress
     check-in. The midpoint, end and after-end check-ins are unchanged.
+12. Report texts name the MIP in the catalogue's words (message_template
+    only; chips, weekly schedule and priority unchanged): REPORT_REMINDER
+    "You've completed your **{title}** MIP! Would you like to create a
+    celebratory report of your MIP journey?"; REPORT_CONTINUE "You started
+    creating your celebratory report for your **{title}** MIP. Would you like
+    to continue?" (catalogue 12 and 16), with the title in bold as in note 10.
+    Both stay weekly (note 4; the "daily" in note 3 is the earlier setting).
+    The catalogue's "2 days, then weekly for 2 weeks, then stop" is not used;
+    QA can set any cadence in admin (MIP check-in rules) until the next
+    sync_saathi_bot.py --apply.
 """
 
 FLOW_ROUTE = 'saathi'
@@ -173,14 +183,14 @@ RULES = [
     _rule(
         'REPORT_REMINDER', 'Report follow-up', 'MIP_COMPLETED', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=40,
-        message_template="You've completed your MIP on **{title}**! Would you like to create a "
+        message_template="You've completed your **{title}** MIP! Would you like to create a "
                          'celebratory report of your MIP journey?',
         quick_reply_chips=['Share now', 'Later'],
     ),
     _rule(
         'REPORT_CONTINUE', 'Report follow-up (left midway)', 'STORY_LEFT', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=40,
-        message_template='You started creating your celebratory report for your MIP on **{title}**. '
+        message_template='You started creating your celebratory report for your **{title}** MIP. '
                          'Would you like to continue?',
         quick_reply_chips=['Continue', 'Later'],
     ),

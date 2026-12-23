@@ -149,6 +149,7 @@ MIP_FILE_DOCX = 'docx'
 # CompanyBot.other_params['mip'] (set by chatbot/scripts/bot_setup/saathi_bot.py OTHER_PARAMS).
 MIP_OTHER_PARAMS_KEY = 'mip'
 MIP_MAX_PER_CHAT_KEY = 'max_per_chat'
+MIP_STORY_PROVIDER_KEY = 'story_provider'           # per-company report switch: a MipStoryProvider value is on, empty is off
 MIP_ON_LIMIT_KEY = 'on_limit'                     # what suggest_new_chat does when the chat already has its MIP
 MIP_ON_LIMIT_NEW_CHAT_BUTTON = 'NEW_CHAT_BUTTON'  # the reply carries the "Start a new chat" action (default)
 MIP_ON_LIMIT_MESSAGE = 'MESSAGE'                  # text only, no action
@@ -240,6 +241,11 @@ MIP_HISTORY_REASON_COMPLETION_DATE_INVALID = 'no usable completion date given'  
 MIP_HISTORY_REASON_COMPLETION_DATE_DEFAULTED = 'completion date defaulted to the day it was reported'   # after the last
 MIP_HISTORY_REASON_CLOSED = 'MIP closed, not completed'
 MIP_HISTORY_REASON_STEPS_UPDATED = 'user updated step progress'   # on MipDetails
+MIP_HISTORY_REASON_STORY_STARTED = 'user opened the report' # story_open.open_story, on Mip and MipStory
+MIP_HISTORY_REASON_STORY_DECLINED = 'user declined the report'   # story_chat.start_story (decline), on Mip and MipStory
+MIP_HISTORY_REASON_REPORT_OFFERED = 'report offered at completion'   # story_chat.record_offer: the first REPORT_REMINDER
+MIP_HISTORY_REASON_STORY_GENERATED = 'report generated in Mitra'   # story_sync.sync_story, on Mip and MipStory
+MIP_HISTORY_REASON_STORY_UPDATED = 'report updated in Mitra'       # story_sync.sync_story, on MipStory
 
 # ── MIP bot tools (chatbot/services/mip/tools.py, run by base_response_handler's tool loop) ──
 # Schemas: chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
@@ -249,9 +255,10 @@ MIP_TOOL_COMPLETE = 'complete_mip'
 MIP_TOOL_CLOSE = 'close_mip'
 MIP_TOOL_UPDATE_PROGRESS = 'update_mip_progress'
 MIP_TOOL_SUGGEST_NEW_CHAT = 'suggest_new_chat'
+MIP_TOOL_START_STORY = 'start_mip_story'   # the celebratory report (chatbot/services/mip/story_chat.py)
 MIP_TOOL_NAMES = frozenset({
     MIP_TOOL_SET_START_DATE, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_COMPLETE, MIP_TOOL_CLOSE, MIP_TOOL_UPDATE_PROGRESS,
-    MIP_TOOL_SUGGEST_NEW_CHAT,
+    MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_START_STORY,
 })
 MIP_TOOL_ARG_MIP_ID = 'mip_id'
 MIP_TOOL_ARG_START_DATE = 'start_date'                  # ISO date, YYYY-MM-DD
@@ -268,6 +275,8 @@ MIP_TOOL_ARG_DONE = 'done'                              # update_mip_progress: t
 MIP_TOOL_ARG_NEW_CHALLENGE = 'new_challenge'            # suggest_new_chat: the new request, first person
 MIP_TOOL_ARG_KNOWN_DETAILS = 'known_details'            # suggest_new_chat: details already given about it
 MIP_TOOL_ARG_CHANGE_CHOICE = 'change_choice'            # set_mip_start_date: keep or change a saved start date
+MIP_TOOL_ARG_DECLINE = 'decline'                        # start_mip_story: the user clearly refused the report
+MIP_TOOL_ARG_MAKE_CHANGES = 'make_changes'              # start_mip_story: yes to "make changes?" on a generated report
 MIP_START_DATE_CHOICE_KEEP = 'keep'                     # the user chose "Keep it"
 MIP_START_DATE_CHOICE_CHANGE = 'change'                 # the user chose "Change it" (or said they want to change it)
 # Chips of the question asked when a new date is given while a start date is saved (written in English, translated).
@@ -366,7 +375,9 @@ MIP_CONTEXT_START_DATE_CHANGE_REQUEST = (
 )
 # The only MIP tools that may run in a turn holding retrieved text (KB chunks, web results), because they save
 # nothing. Every other MIP tool is refused there, so a tool added later is refused until it is listed here.
-MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT})
+# start_mip_story saves nothing when it gives the report button (the open-story endpoint checks the owner on the
+# tap); its decline, which saves, is refused there by story_chat.start_story itself.
+MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT = frozenset({MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_START_STORY})
 # The plan download tool: a complete plan creates or edits the chat's MIP (common_handler, services/mip/creation.py).
 DOWNLOAD_FILE_TOOL_NAME = 'download_file'
 # Internal extra_content key on a download_file call let through in a turn holding retrieved text: the download
@@ -636,6 +647,147 @@ MIP_CHECK_IN_CONVERSATION_LIMIT = 12      # latest chat messages shown to the wr
 MIP_CHECK_IN_MESSAGE_CHARS = 500          # each chat message is cut to this length
 MIP_CHECK_IN_STEPS_LIMIT = 10             # action steps listed for the writer
 MIP_CHECK_IN_STEP_CHARS = 200             # each action step is cut to this length
+
+# ── Story context pushed to Mitra in the POST (chatbot/services/mip/story_context.py) ──
+# The summary bot's tool and its four lists (chatbot/scripts/bot_setup/mip_summary_bot.py).
+MIP_STORY_SUMMARY_TOOL = 'submit_tracking_summary'
+MIP_STORY_SUMMARY_CALL_KIND = 'mip_story_summary'   # gateway metadata call_kind and usage log label
+MIP_STORY_SUMMARY_TIMEOUT_SECONDS = 30               # the user waits on the loader while the bot runs
+MIP_STORY_SUMMARY_ITEMS_LIMIT = 5                    # items kept per summary list (the bot's own contract)
+MIP_STORY_CONVERSATION_LIMIT = 300                   # newest chat messages the summary bot reads
+MIP_STORY_USER_MESSAGE_CHARS = 2000                  # the user's messages are cut to this length
+MIP_STORY_SAATHI_MESSAGE_CHARS = 500                 # Saathi's replies are cut to this length
+# Safety ceilings for the plan fields; far above real plans, they only stop a broken row from making a huge POST.
+MIP_STORY_STEPS_LIMIT = 30
+MIP_STORY_INDICATORS_LIMIT = 20
+MIP_STORY_ITEM_CHARS = 500                           # each step text and success indicator
+MIP_STORY_TEXT_CHARS = 2000                          # goal and objective
+MIP_STORY_TITLE_CHARS = 255                          # Mip.title column length
+MIP_STORY_REMOVED = '[removed]'                      # stands in for an email address or phone number
+# Phone numbers differ in length by country, so no digit count is exact. A number with a "+" country prefix is always
+# one; without it, a run needs this many digits (Indian mobiles have 10, landlines with the STD code 10-11).
+MIP_STORY_PHONE_MIN_DIGITS = 7
+MIP_STORY_PHONE_ALWAYS_DIGITS = 10                   # from this many digits a run is a phone number, however it is grouped
+MIP_STORY_PHONE_MIN_DIGITS_WITH_PLUS = 5
+
+# ── Open-story endpoint, POST /api/mip/<id>/story/open/ (chatbot/services/mip/story_open.py) ──
+# The code of an error response; the frontend branches on it, so these are part of its contract.
+MIP_STORY_OPEN_NOT_FOUND = 'MIP_NOT_FOUND'      # 404: no such MIP, or not the caller's
+MIP_STORY_OPEN_NOT_COMPLETED = 'MIP_NOT_COMPLETED'      # 409: the report needs a completed MIP
+MIP_STORY_OPEN_NOT_AVAILABLE = 'STORY_NOT_AVAILABLE'    # 409: report off for the company, or no session to reopen
+MIP_STORY_OPEN_PROVIDER_DOWN = 'MITRA_UNAVAILABLE'      # 503: Mitra failed or isn't configured; nothing saved
+MIP_STORY_OPEN_ERRORS = {   # code: (HTTP status, error text)
+    MIP_STORY_OPEN_NOT_FOUND: (404, 'MIP not found.'),
+    MIP_STORY_OPEN_NOT_COMPLETED: (409, 'The report is available once the MIP is completed.'),
+    MIP_STORY_OPEN_NOT_AVAILABLE: (409, 'The report is not available for this MIP.'),
+    MIP_STORY_OPEN_PROVIDER_DOWN: (503, 'The report service is not reachable right now. Please try again.'),
+}
+
+# ── Celebratory report in the chat (chatbot/services/mip/story_chat.py) ──
+# extra_content.redirect of the bot message that carries the report button: {mip_id, provider, action}.
+# saathi-frontend shows a "celebratory report" button for it, whose tap calls the open-story endpoint above. Same shape
+# as the local dev-tools/post-story-link script, with mip_ids next to it.
+MIP_REDIRECT_KEY = 'redirect'
+MIP_REDIRECT_MIP_ID_KEY = 'mip_id'
+MIP_REDIRECT_PROVIDER_KEY = 'provider'
+MIP_REDIRECT_ACTION_KEY = 'action'
+MIP_STORY_ACTION_START = 'START'         # no report yet (or the user declined it before)
+MIP_STORY_ACTION_CONTINUE = 'CONTINUE'   # the report was started and left before it was generated
+MIP_STORY_ACTION_EDIT = 'EDIT'           # the report is generated and the user wants to make changes
+# Chips of the "make changes?" question about a generated report (written in English, translated).
+MIP_STORY_CHIP_MAKE_CHANGES = 'Make changes'
+MIP_STORY_CHIP_NO_THANKS = 'No, thanks'
+# Internal extra_content key on the completion reply that offers the report: {mip_id, code, chips, text}. Set by
+# complete_mip, read by common_handler (story_chat.apply_report_offer), which adds the text to the reply, tags the
+# saved row with the rule code and counts the ask; never sent to the client or saved.
+MIP_REPORT_OFFER_KEY = '_report_offer'
+
+# ── Story sync: Mitra's GET → MipStory and the report card (chatbot/services/mip/story_sync.py) ──
+# extra_content of the report card, the one chat message per MIP that holds the report's downloads:
+# {download, mip_ids, mip_report: {mip_id}, mip_indicator}. saathi-frontend shows it as the report card.
+MIP_REPORT_KEY = 'mip_report'
+MIP_REPORT_MIP_ID_KEY = 'mip_id'
+# extra_content of the "report updated" line that follows the card when its downloads change: {mip_ids, download,
+# mip_report_update: {mip_id}}. It repeats the new downloads, so they are at the bottom of a long chat; it is not
+# the card (no mip_report), and the plan's file name is never taken from it.
+MIP_REPORT_UPDATE_KEY = 'mip_report_update'
+# extra_content of the status lines the sync posts before the report card exists: {mip_ids, mip_report_status:
+# {mip_id, line}}. `line` is what was said, so the next sync posts a line only when the state changed. Plain messages:
+# the frontend needs nothing for them.
+MIP_REPORT_STATUS_KEY = 'mip_report_status'
+MIP_REPORT_STATUS_LINE_KEY = 'line'
+MIP_REPORT_LINE_ANSWERS_SAVED = 'ANSWERS_SAVED'    # the user left Mitra with answers saved (story 2107)
+MIP_REPORT_LINE_BEING_PREPARED = 'BEING_PREPARED'  # Mitra's chat is done, the report (its PDF) isn't there yet
+# MipStory.files key next to "pdf" / "docx": Mitra's story.updated_at for the saved story, compared with the next GET's.
+MIP_STORY_FILE_SOURCE_UPDATED_AT = 'source_updated_at'
+MIP_STORY_URL_PREFIXES = ('http://', 'https://')   # a file URL from Mitra is used only when it starts with one of these
+# Values in Mitra's GET response (plan/mitra-api-structure, get-session-details).
+MITRA_STORY_STAGE_PENDING = 'PENDING'
+MITRA_STORY_STAGE_COMPLETED = 'COMPLETED'   # the story is final (Mitra: use this, not session_status)
+MITRA_SESSION_STATUS_COMPLETED = 'COMPLETED'
+# Mitra's session_status values that mean the user has answered something and left (STARTED and null mean nothing yet).
+MITRA_SESSION_STATUSES_ANSWERED = ('IN_PROGRESS', 'PAUSED', 'RESUME')
+MITRA_MEDIA_TYPE_PDF = 'application/pdf'
+MITRA_MEDIA_TYPE_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+# sync_story's state: what Saathi knows about the report after the sync.
+MIP_STORY_SYNC_NONE = 'NONE'                 # no report started
+MIP_STORY_SYNC_DECLINED = 'DECLINED'
+MIP_STORY_SYNC_IN_PROGRESS = 'IN_PROGRESS'   # started; the story isn't final in Mitra
+MIP_STORY_SYNC_PREPARING = 'PREPARING'       # the Mitra chat is completed, the story isn't final yet
+MIP_STORY_SYNC_GENERATED = 'GENERATED'
+MIP_STORY_SYNC_UPDATED = 'UPDATED'           # generated, and changed in Mitra since the last sync
+# sync_story's error codes (nothing was changed).
+MIP_STORY_SYNC_ERROR_MIP_NOT_FOUND = 'MIP_NOT_FOUND'   # no such MIP, or not the caller's: Mitra isn't called
+MIP_STORY_SYNC_ERROR_NOT_CONFIGURED = 'NOT_CONFIGURED'   # a MITRA_* setting or the token is missing: no call made
+MIP_STORY_SYNC_ERROR_UNAUTHORIZED = 'UNAUTHORIZED'       # Mitra 401
+MIP_STORY_SYNC_ERROR_FORBIDDEN = 'FORBIDDEN'             # Mitra 403: the session is another user's
+MIP_STORY_SYNC_ERROR_NOT_FOUND = 'NOT_FOUND'             # Mitra 404: no such session
+MIP_STORY_SYNC_ERROR_UNAVAILABLE = 'UNAVAILABLE'         # timeout, no connection, 5xx or another 4xx
+MIP_STORY_SYNC_ERROR_BAD_RESPONSE = 'BAD_RESPONSE'       # Mitra answered, but not in the agreed shape
+MIP_STORY_SYNC_ERROR_DATABASE = 'DATABASE_ERROR'         # saving failed; everything was rolled back
+# The sync when a chat's history loads (story_sync.sync_chat_stories).
+MIP_STORY_SYNC_TIMEOUT_SECONDS = 2      # Mitra's GET on chat open; the frontend's "is a check-in due?" call waits 3 s
+MIP_STORY_SYNC_THROTTLE_SECONDS = 10    # at most one Mitra GET per MIP in this time (the history loads after each reply)
+MIP_STORY_SYNC_CACHE_PREFIX = 'mip:story_sync:'   # + the MIP id; the throttle's cache key
+MIP_STORY_SYNC_QUIET_SECONDS = 5       # no sync while the chat's newest message is younger: the reload after a reply
+# Mitra's failed calls are counted in the cache (chatbot/services/mip/mitra_client.py); the COUNT-th failure within the
+# window writes one ERROR line (error.log, Sentry). 403 and 404 are one user's session: not counted.
+MITRA_FAILURE_ALERT_COUNT = 5
+MITRA_FAILURE_ALERT_WINDOW_SECONDS = 600
+MITRA_FAILURE_CACHE_KEY = 'mitra:failures'
+MITRA_FAILURE_UNCOUNTED_STATUSES = (403, 404)
+# start_mip_story's "result" values.
+MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
+MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP
+MIP_TOOL_RESULT_REPORT_EXISTS = 'report_exists'    # the report is generated: ask whether to make changes
+MIP_TOOL_RESULT_REPORT_OFF = 'report_off'          # the report is off for the company (other_params.mip.story_provider)
+MIP_TOOL_RESULT_NOT_COMPLETED = 'not_completed'    # the report needs a completed MIP
+MIP_TOOL_NEXT_STORY_LINK = (
+    "Reply with the message word for word, in the chat's language, as your whole reply: the button Saathi shows "
+    'below it opens the report. Add nothing about how or where the report is made. Then call respond_to_user with '
+    'quick_reply_chips [].'
+)
+MIP_TOOL_NEXT_STORY_DECLINED = (
+    "Saved: Saathi won't remind the user about this MIP's report any more. Reply with the message word for word, in "
+    "the chat's language. Then call respond_to_user with quick_reply_chips []."
+)
+MIP_TOOL_NEXT_STORY_REPORT_EXISTS = (
+    "Nothing changed: the report is already made. Reply with the message word for word, in the chat's language; "
+    f'Saathi adds the chips "{MIP_STORY_CHIP_MAKE_CHANGES}" and "{MIP_STORY_CHIP_NO_THANKS}". If the user then '
+    'wants changes, call start_mip_story with make_changes true; if not, reply briefly and warmly, with no tool.'
+)
+MIP_TOOL_NEXT_STORY_REPORT_KEPT = (
+    "Nothing changed: the report is already made and can't be removed here. Reply with the message word for word, in "
+    "the chat's language, and nothing else about the report. Then call respond_to_user with quick_reply_chips []."
+)
+MIP_TOOL_NEXT_STORY_REPORT_OFF = (
+    "Nothing was offered: the report can't be made here. Reply with the message, in the chat's language, and offer "
+    'only what the user can still do in this chat. Never promise the report for later. No chips about the report.'
+)
+MIP_TOOL_NEXT_STORY_NOT_COMPLETED = (
+    "No report yet: it needs a completed MIP. Reply with the message word for word, in the chat's language. If the "
+    'user says the MIP is complete, the Completion rules apply. Then call respond_to_user with quick_reply_chips [].'
+)
 
 # ── MIP check-ins sent when a chat opens (chatbot/services/mip/due_check_ins.py, BE-05) ──
 # The chat-history API (GET /api/companychat/?session=) sends due check-ins only on its first page and

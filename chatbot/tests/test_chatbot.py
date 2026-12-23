@@ -1003,7 +1003,8 @@ class PromptVersionTests(SimpleTestCase):
         handler = CommonResponseHandler()
         bot = SimpleNamespace(bot_type=CompanyBotTypeChoices.SIMPLE)
         with mock.patch('chatbot.services.response_handlers.common_handler.CompanyStateMachine.objects'), \
-                mock.patch.object(handler, 'translate_message', return_value='Hi'), \
+                mock.patch.object(handler, 'prepare_message', return_value=('Hi', 'Hi', None)), \
+                mock.patch.object(handler, 'send_prepared'), \
                 mock.patch(f'{HANDLER_MODULE}.save_in_company_db') as save:
             handler._handle_regular_response(
                 response='Hi', chat_session=SimpleNamespace(current_step=1), company_bot=bot,

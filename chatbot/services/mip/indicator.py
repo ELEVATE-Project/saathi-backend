@@ -20,7 +20,8 @@ A story that is in progress or declined leaves the tag at Completed.
   (mip_indicator_extra), so the open page updates that chat without a refetch. MIP creation
   and the MIP tools that change a status (set_mip_start_date, complete_mip, close_mip;
   services/mip/tools.py) send it. A status changed any other way (e.g. in the Django admin)
-  shows the next time the chat list loads. BE-13's story-generated step must send it too.
+  shows the next time the chat list loads. The report card posted by the story sync (story_sync.py) carries
+  it too.
 
 A chat holds one MIP (one MIP per session); if it ever holds more, its latest MIP counts.
 """

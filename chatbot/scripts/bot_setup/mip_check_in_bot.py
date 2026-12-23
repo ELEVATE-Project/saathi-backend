@@ -57,6 +57,13 @@ To change the prompt or settings, follow these steps:
    the one markdown allowed, as in the check-in rule templates
    (mip_check_in_rules.py UPDATE NOTE 10). The example shows it bold.
    Tools and settings unchanged.
+6. Report check-ins follow the catalogue (CONTEXT, notes per check-in code;
+   mip_check_in_rules.py UPDATE NOTE 10): a REPORT_REMINDER already asked
+   is the "Whenever you're ready, I can help you create a celebratory
+   report for your [title] MIP" reminder (12, 13) with a question the chips
+   answer; REPORT_CONTINUE keeps "You started creating your celebratory
+   report for your [title] MIP. Would you like to continue?" (16). The
+   first-time branch is unchanged. No tool, setting or other note changed.
 """
 
 RELEASE = '1.5.0'
@@ -116,8 +123,8 @@ You receive one user message with five parts:
 - **ASK_END_DATE**: the school leader said the plan is complete, but the completion date isn't known. Acknowledge that they finished, then ask on which date they completed it.
 - **REPORT_REMINDER**: the plan is complete; offer a celebratory report of their improvement journey.
   - Already asked "never": congratulate them on completing it, then offer. If they have not made a celebratory report before, add in a few words that they can share a few details of their journey and Saathi will turn them into a report that celebrates their efforts and can be shared.
-  - Already asked at least once: a light reminder that you can help create the report whenever they are ready; ask if they would like to start now.
-- **REPORT_CONTINUE**: they started creating the celebratory report but left before it was finished. Ask whether they would like to continue it.
+  - Already asked at least once: a light reminder in the shape of "Whenever you're ready, I can help you create a celebratory report for your [title] MIP", then ask if they would like to start now.
+- **REPORT_CONTINUE**: they started creating the celebratory report but left before it was finished. Keep the reference wording's shape, "You started creating your celebratory report for your [title] MIP. Would you like to continue?"; when asked before, change only the opening.
 - **Any other code**: rephrase the reference wording, keeping its meaning.
 
 ## Output

@@ -12,6 +12,7 @@ from chatbot.views.drf_views import CompanyChatListCreateView, CompanyChatRetrie
     ChatSessionListCreateView, ChatSessionRetrieveUpdateDestroyView, \
     ChatSessionRetrieveUpdateDestroyViewSession, BotVernacularListCreateView, BotVernacularRetrieveUpdateDestroyView, \
     FlowLanguagesView, FlowConnectionInfoView
+from chatbot.views.mip_views import MipStoryOpenView
 
 app_name = "chatbot"
 
@@ -52,6 +53,9 @@ urlpatterns = [
     # Flow APIs
     path('api/flow-languages/', FlowLanguagesView.as_view(), name='flow-languages'),
     path('api/flow-connection-info/', FlowConnectionInfoView.as_view(), name='flow-connection-info'),
+
+    # MIP celebratory report
+    path('api/mip/<int:pk>/story/open/', MipStoryOpenView.as_view(), name='mip-story-open'),
 
     path('api/save-company-chat/', save_chats_view, name="save-company-chat"),
     path('api/create-chatsession/', create_chatsession, name="create-chatsession"),

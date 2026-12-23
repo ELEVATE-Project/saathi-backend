@@ -34,18 +34,24 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   completion.complete_mip, which needs their completion claim first. The result carries the congratulation the
   bot relays. The tag becomes Completed. A future day is refused with wording that fits how they said it was
   complete: the check-in wording when a progress check-in was sent that day or the day before
-  (_claim_answered_check_in), else the wording for telling Saathi on their own.
+  (_claim_answered_check_in), else the wording for telling Saathi on their own. Once saved, the reply also offers
+  the celebratory report when story_chat.offer_for allows it: the offer's chips (Share now / Later) and
+  MIP_REPORT_OFFER_KEY go in `extra`, and common_handler adds the offer's text below the congratulation.
 - close_mip {mip_id, challenges}: the user can't complete it; completion.close_mip. The tag goes.
 - update_mip_progress {mip_id, step_numbers, done}: marks steps done or not done; completion.update_steps.
 - suggest_new_chat {new_challenge, known_details?}: the user wants a new challenge or plan in a chat that
   already has its MIP. Nothing is saved. With other_params.mip.on_limit NEW_CHAT_BUTTON (the default) the reply
   gets extra_content.action {type: NEW_CHAT, label, carry_text}: saathi-frontend shows a "Start a new chat"
   button that opens a new chat and sends carry_text (the request plus those details) as its first message.
+- start_mip_story {mip_id, decline?, make_changes?}: the celebratory report of a completed MIP; story_chat.start_story.
+  The reply gets the report button (extra_content.redirect, action START / CONTINUE / EDIT), asks "make
+  changes?" about a generated report, or with decline stops the report reminders. It never calls Mitra.
 
 In a turn that holds retrieved text (KB chunks, web results: `untrusted_context`) every tool that can change a MIP
 is refused, so text from a document or web page can't change one: Saathi can propose the change there, and the
 user's reply starts the turn that saves it. Only MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT run there (they save
-nothing). download_file, which saves a complete plan, is refused the same way by refuse_untrusted_download.
+nothing; start_mip_story refuses its decline there). download_file, which saves a complete plan, is refused the
+same way by refuse_untrusted_download.
 This is not proof of approval: a turn without retrieved text only shows that no such text could ask for the
 change. That the user really said or confirmed it still depends on the model following its prompt.
 
@@ -77,6 +83,7 @@ from chatbot.constants.constants import (
     MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_CHANGE_CHOICE, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE,
     MIP_TOOL_ARG_END_DATE_UNKNOWN,
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
+    MIP_TOOL_ARG_DECLINE, MIP_TOOL_ARG_MAKE_CHANGES,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
     MIP_CHECK_IN_CLAIM_REPLY_DAYS, MIP_CHECK_IN_KEY, MIP_COMPLETION_REFUSED_FUTURE, MIP_TOOL_NEXT_END_DATE_FUTURE,
     MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_START_DATE_REFUSED_ALREADY_SET, MIP_START_DATE_REFUSED_COMPLETED, MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY, MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT,
@@ -93,7 +100,7 @@ from chatbot.constants.constants import (
     MIP_TOOL_NEXT_START_DATE_SAVED_BEFORE_COMPLETION, MIP_TOOL_NEXT_STEPS_SAVED,
     MIP_TOOL_RESULT_ASK_NEW_DATE, MIP_TOOL_RESULT_CONFIRM_CHANGE, MIP_TOOL_RESULT_CONFIRM_DATE, MIP_TOOL_RESULT_ERROR,
     MIP_TOOL_RESULT_KEPT,
-    MIP_TOOL_RESULT_REFUSED, MIP_TOOL_RESULT_SAVED, MIP_TOOL_SET_START_DATE,
+    MIP_TOOL_RESULT_REFUSED, MIP_TOOL_RESULT_SAVED, MIP_TOOL_SET_START_DATE, MIP_TOOL_START_STORY,
     MIP_TOOL_SUGGEST_NEW_CHAT, MIP_TOOL_UPDATE_PROGRESS,
 )
 from chatbot.constants.messages import (
@@ -111,7 +118,7 @@ from chatbot.constants.messages import (
 )
 from chatbot.models import ChatSession, CompanyChat, Mip, Profile
 from chatbot.models.enums import MipCheckInTrigger, MipStatus
-from chatbot.services.mip import completion
+from chatbot.services.mip import completion, story_chat
 from chatbot.services.mip.check_in_engine import check_in_rows, rules_for_mip
 from chatbot.services.mip.common import created_day, format_day, parse_iso_date
 from chatbot.services.mip.creation import prepare_download
@@ -734,7 +741,11 @@ def _complete(mip, arguments, call):
                    end_date_text=end_date_text, defaulted_to_reported_day=reported_day,
                    congratulation=template.format(title=saved.title, end_date=end_date_text),
                    next=MIP_TOOL_NEXT_COMPLETED)
-    return MipToolResult(text, _tag_extra(call.session_id, status_before, saved.status))
+    extra = _tag_extra(call.session_id, status_before, saved.status)
+    offer = story_chat.offer_for(saved)
+    if offer is not None:
+        extra = {**extra, **story_chat.offer_extra(offer)}
+    return MipToolResult(text, extra)
 
 
 # Check-ins that ask how the MIP is going or whether it is complete (progress, midpoint, planned end, after the
@@ -786,6 +797,15 @@ def _update_progress(mip, arguments, call):
         all_done=result.total > 0 and result.done == result.total,
         mip_completed=result.mip.status == MipStatus.COMPLETED, next=MIP_TOOL_NEXT_STEPS_SAVED,
     ), {})
+
+
+def _start_story(mip, arguments, call):
+    reply = story_chat.start_story(mip, decline=_flag(arguments.get(MIP_TOOL_ARG_DECLINE)),
+                                   make_changes=_flag(arguments.get(MIP_TOOL_ARG_MAKE_CHANGES)),
+                                   untrusted=call.untrusted_context)
+    fields = {'action': reply.action} if reply.action else {}
+    return MipToolResult(_result(reply.result, mip_id=mip.pk, **fields, message=reply.message, next=reply.next),
+                         reply.extra)
 
 
 def _suggest_new_chat(mip, arguments, on_limit):
@@ -860,6 +880,7 @@ _HANDLERS = {
     MIP_TOOL_COMPLETE: _complete,
     MIP_TOOL_CLOSE: _close,
     MIP_TOOL_UPDATE_PROGRESS: _update_progress,
+    MIP_TOOL_START_STORY: _start_story,
 }
 
 

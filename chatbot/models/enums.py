@@ -338,7 +338,7 @@ class MipStoryStatus(models.TextChoices):
     """State of the celebratory report for a MIP (MipStory.status)."""
     DECLINED = 'DECLINED', _('Declined')         # user doesn't want a report
     IN_PROGRESS = 'IN_PROGRESS', _('In progress')  # started with the story provider
-    GENERATED = 'GENERATED', _('Generated')      # final report received (locked)
+    GENERATED = 'GENERATED', _('Generated')      # final report received (later edits in the provider still sync)
 
 
 class MipStoryProvider(models.TextChoices):
