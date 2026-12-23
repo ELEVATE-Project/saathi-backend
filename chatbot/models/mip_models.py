@@ -406,7 +406,7 @@ class MipStory(models.Model):
     generated_summary = models.JSONField(
         null=True,
         blank=True,
-        help_text='The tracking_summary Saathi sent to the provider in the PUT '
+        help_text='The tracking_summary Saathi sent to the provider when it created the session '
                   '({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.',
     )
 

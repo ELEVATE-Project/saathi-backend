@@ -13,11 +13,11 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='historicalmipstory',
             name='generated_summary',
-            field=models.JSONField(blank=True, help_text='The tracking_summary Saathi sent to the provider in the PUT ({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.', null=True),
+            field=models.JSONField(blank=True, help_text='The tracking_summary Saathi sent to the provider when it created the session ({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.', null=True),
         ),
         migrations.AddField(
             model_name='mipstory',
             name='generated_summary',
-            field=models.JSONField(blank=True, help_text='The tracking_summary Saathi sent to the provider in the PUT ({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.', null=True),
+            field=models.JSONField(blank=True, help_text='The tracking_summary Saathi sent to the provider when it created the session ({"challenges", "help_requests", "adaptations", "outcomes"}); kept for debugging.', null=True),
         ),
     ]
