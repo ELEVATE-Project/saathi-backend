@@ -45,8 +45,9 @@ def save_and_send_bot_message(*, message, extra_content, session_id, profile_id,
         logger.exception('[mip] translating the %s failed; saving and sending it in English', what)
 
     saved = False
+    saved_row = None
     try:
-        save_in_company_db(
+        saved_row = save_in_company_db(
             session_id=session_id,
             profile_id=profile_id,
             initiated_by=INITIATED_BY_AI,
@@ -65,7 +66,7 @@ def save_and_send_bot_message(*, message, extra_content, session_id, profile_id,
         try:
             # Tagged with its chat and profile: a socket that now serves another chat drops it.
             send_bot_message(channel_name, translated_message or message, FINISH_REASON_STOP, step, extra_content,
-                             session_id=session_id, profile_id=profile_id)
+                             session_id=session_id, profile_id=profile_id, chat_id=getattr(saved_row, 'id', None))
         except Exception:
             logger.exception('[mip] sending the %s failed; the chat shows the saved message when it is opened '
                              'again', what)

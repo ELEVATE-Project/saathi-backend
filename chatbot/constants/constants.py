@@ -57,6 +57,8 @@ DOWNLOAD_FILE_NAME_KEY = 'file_name'  # name the browser saves the files as (wit
 MIP_INDICATOR_KEY = 'mip_indicator'  # the chat's MIP tag in the sidebar: {session, tag}
 MIP_INDICATOR_SESSION_KEY = 'session'
 MIP_INDICATOR_TAG_KEY = 'tag'  # one of the MIP_TAG_* values below, or None (no tag)
+# extra_content key of the one-time MIP help note (chatbot/services/mip/help_note.py): the MIP's id.
+MIP_HELP_NOTE_KEY = 'mip_help_note'
 
 # The chat's MIP tag in the sidebar (GET /api/chatsession/ mip_tag, and mip_indicator.tag).
 # Which MIP state shows which tag: services/mip/indicator.py mip_tag().
@@ -187,7 +189,8 @@ MIP_DURATION_PLUS_JOIN_RE = re.compile(r'[\s,]*(?:plus|\+)\s*', re.IGNORECASE)
 MIP_BARE_NUMBER_RE = re.compile(r'^\s*(\d+)\s*$')
 MIP_NUMBER_RE = re.compile(r'\d+')
 # A plan label at the start of a MIP title ("Improvement Plan — ", "Micro-Improvement Plan: ", "MIP for "),
-# removed before the title is saved; the rest is "[challenge], [school or organisation]".
+# removed before the title is saved; the rest is the challenge (titles saved before saathi_bot.py NOTE 50 also
+# name the school or organisation).
 MIP_TITLE_LABEL_RE = re.compile(
     r'^\s*(?:(?:micro[\s-]*)?improvement\s+plan|mip)(?:\s*[—–:|-]\s*|\s+(?:for|on)\s+|\s*$)',
     re.IGNORECASE,
@@ -304,19 +307,27 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
     '- a celebratory report or story of this MIP can be made only after it is completed. If the user asks for one, '
     'handle the rest of their message as usual (a completion they report comes first: once complete_mip returns '
     '"saved", follow the completion rules instead of this line); about the report, say only this, in their language: '
-    '"You can create the celebratory report once your [title] MIP is completed. When you\'ve finished it, tell me '
+    '"You can create the celebratory report once your **[title]** MIP is completed. When you\'ve finished it, tell me '
     'here." Do not write, offer or outline that report or story, or a template, outline or draft of it'
 )
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
 # MIP id. A saved start date is changed only by a date given in reply to that message (the chat's latest bot message).
 MIP_START_DATE_NEW_DATE_ASKED_KEY = 'start_date_new_date_asked'
 # extra_content key on the bot message that asked "Would you like to change it?" (chips Keep it / Change it); its value
-# is the MIP id. change_choice "change" asks for the new date only while that question is open.
+# is the MIP id. While that question is open, change_choice "change" saves the new date it keeps
+# (start_date_proposed) or asks for the new date.
 MIP_START_DATE_CHANGE_ASKED_KEY = 'start_date_change_asked'
 # extra_content key on the bot message that proposed a guessed new start date ("Did you mean ...?"); its value is that
 # date (YYYY-MM-DD), for the MIP in start_date_new_date_asked. Only that exact date, sent without start_date_guessed
-# while this message is the chat's latest bot message, is saved. Every other start-date reply sets it to None.
+# while this message is the chat's latest bot message, is saved. On the "Would you like to change it?" message it is
+# the new date the user gave before that question (or None): "Change it" saves it while that message is the chat's
+# latest bot message (a guessed date is confirmed first, see start_date_proposed_guessed). Every other start-date
+# reply sets it to None.
 MIP_START_DATE_PROPOSED_KEY = 'start_date_proposed'
+# extra_content key on the "Would you like to change it?" message: True when the date it keeps (start_date_proposed)
+# was worked out by the model from the user's words (sent with start_date_guessed, e.g. "tomorrow"), else None. Then
+# "Change it" asks the user to confirm that date instead of saving it. Every other start-date reply sets it to None.
+MIP_START_DATE_PROPOSED_GUESSED_KEY = 'start_date_proposed_guessed'
 # The tool result's "result" values (a JSON object the model reads).
 MIP_TOOL_RESULT_SAVED = 'saved'
 MIP_TOOL_RESULT_REFUSED = 'refused'
@@ -333,8 +344,9 @@ MIP_START_DATE_EXAMPLE_DAYS_AHEAD = 7   # the example in "Please provide a speci
 # themselves come from the tool's results. {day}: weekday and date of a proposed date, {iso}: that date as YYYY-MM-DD.
 MIP_CONTEXT_START_DATE_OPEN_CHANGE = (
     '- open start-date question: your last start-date message asked whether to change the saved start date (Keep it '
-    '/ Change it). If the user answers it, call set_mip_start_date with change_choice before you reply; the next '
-    'question comes from its result. Never write that question yourself'
+    '/ Change it). If the user answers it, call set_mip_start_date with change_choice before you reply; if their '
+    'answer also gives a new date ("make it [date] instead"), send that date as start_date with change_choice '
+    f'"{MIP_START_DATE_CHOICE_CHANGE}". The next message comes from its result. Never write that question yourself'
 )
 MIP_NEW_START_DATE_RULE = (
     'a calendar date the user wrote as start_date; a day worked out from today (today, tomorrow, a weekday, this or '
@@ -371,6 +383,13 @@ DOWNLOAD_FILE_TOOL_NAME = 'download_file'
 # Internal extra_content key on a download_file call let through in a turn holding retrieved text: the download
 # handler then checks again before it saves. Never sent to the client.
 UNTRUSTED_TURN_KEY = '_untrusted_turn'
+# Internal extra_content keys on a download_file call: the saved row of bot text that was streamed and whose chat
+# bubble is still open, so the download closes that bubble with this row's id. Never sent to the client.
+STREAMED_CHAT_ID_KEY = '_streamed_chat_id'        # text streamed with the download_file call itself
+OPEN_BUBBLE_CHAT_ID_KEY = '_open_bubble_chat_id'  # text streamed with an earlier tool call of the same turn
+# CompanyChat.other_params key: text the model sees in chat history after the row's message, never shown to the user
+# (the download message of a download whose files went on the streamed text's row; chat_utils).
+HISTORY_MESSAGE_KEY = 'history_message'
 MIP_COMPLETION_REFUSED_NOT_CLAIMED = 'NOT_CLAIMED'   # completing needs the user's completion claim first
 # Start or end tag of the marker around retrieved text (base_response_handler._wrap_retrieved_content), any case.
 # Neutralised in untrusted text so it can't close the marker early or open a fake one.
@@ -546,6 +565,22 @@ MIP_ACTION_CARRY_TEXT_KEY = 'carry_text'
 MIP_ACTION_NEW_CHAT = 'NEW_CHAT'
 MIP_ACTION_LABEL_NEW_CHAT = 'Start a new chat'
 MIP_NEW_CHAT_CARRY_MAX_CHARS = 2000
+# Words ignored when checking whether suggest_new_chat's known_details add anything to new_challenge (details whose
+# other words all appear in the request only restate it and are left out of carry_text): articles, pronouns,
+# present-tense helper verbs (and their positive contractions, straight and curly apostrophe) and prepositions.
+# Never numbers, negations (not, no, never, isn't, ...), words of amount, or past forms (was, had: "we had a
+# library" means it is gone).
+MIP_NEW_CHAT_CARRY_STOP_WORDS = frozenset({
+    'a', 'an', 'the', 'and', 'or', 'but', 'so', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'onto',
+    'to', 'with', 'about', 'there', 'this', 'that', 'these', 'those', 'it', 'its', 'is', 'are', 'be', 'been',
+    'being', 'am', 'has', 'have', 'do', 'does', 'i', 'me', 'my', 'we', 'us', 'our', 'you', 'your', 'he', 'him',
+    'his', 'she', 'her', 'they', 'them', 'their', 'which', 'who', 'what',
+    "there's", "it's", "that's", "i'm", "we're", "they're", "you're", "he's", "she's",
+    'there’s', 'it’s', 'that’s', 'i’m', 'we’re', 'they’re', 'you’re', 'he’s', 'she’s',
+})
+# Punctuation that is not trimmed from a word's ends for that check: it changes what a number means ("30%" is not
+# "30"), so a word carrying it counts as its own word.
+MIP_NEW_CHAT_CARRY_KEPT_MARKS = frozenset('%‰#')
 # A chip whose (English) text contains this is dropped from a reply that carries the NEW_CHAT action: the button
 # does it. Chips are written in English and translated afterwards, so one check covers every language.
 MIP_NEW_CHAT_CHIP_MARKER = 'new chat'
@@ -553,6 +588,46 @@ MIP_NEW_CHAT_CHIP_MARKER = 'new chat'
 # chat, so it can't start another (a new one needs a new chat, through suggest_new_chat's button). A chip only
 # sends its words into this chat, so a new-chat chip can't open one either.
 MIP_NEW_PLAN_CHIP_MARKERS = ('new challenge', 'new plan', 'new chat')
+# Offers of a new challenge or plan, in a chat that has a MIP (regexes on English text: lower case, spaces collapsed,
+# the MIP's title replaced by MIP_NEW_PLAN_TITLE_PLACEHOLDER). A chip matching one is dropped; a reply sentence
+# only if it also matches a cue below. Each needs a verb that takes up the challenge or a clearly new plan, so
+# "you may face different challenges" or "create a plan for the parent meeting" are not offers.
+_NEW_PLAN_DET = r"(?:a|an|any|another|new|different|other|next|fresh|some|one\s+more)"
+_NEW_PLAN_VERB = (r"(?:work(?:ing)?\s+on|tackle|take\s+on|start|begin|pick|choose|share|tell\s+me\s+about|"
+                  r"move\s+on\s+to|focus\s+on|solve)")
+MIP_NEW_PLAN_OFFER_PATTERNS = (
+    # "work on a (school) challenge", "share another challenge" (not "a challenge like chronic absence")
+    rf"\b{_NEW_PLAN_VERB}\s+(?:\w+\s+){{0,2}}?{_NEW_PLAN_DET}\s+(?:\w+\s+){{0,2}}?challenges?\b"
+    r"(?!\s+(?:like|such\s+as)\b)",
+    # "a challenge in this area you'd like to work on"
+    rf"\b{_NEW_PLAN_DET}\s+(?:\w+\s+){{0,2}}?challenges?\b[^.?!]*?\b(?:like|want|wish|ready)\s+to\s+"
+    r"(?:work\s+on|tackle|take\s+on|focus\s+on|solve|start)\b",
+    r"^(?:yes,?\s+)?work\s+on\s+challenges?$",                          # the chip "Work on challenge"
+    # "a plan around it"
+    r"\b(?:build|create|make|start|begin|put\s+together)\s+(?:a|an)\s+(?:new\s+|fresh\s+)?(?:improvement\s+)?plan\s+"
+    r"(?:around|about)\s+(?:it|this|that)\b",
+    # "a new plan", "another plan", "a new improvement plan"
+    r"\b(?:build|create|make|start|begin|want|like|need|try)\s+(?:a\s+new|another|a\s+fresh|an\s+improvement|"
+    r"a\s+micro-?improvement)\s+(?:improvement\s+)?(?:plan|mip)s?\b",
+    # "if you have another challenge, I can help you build a plan for it"
+    r"\b(?:another|new|different|other|next)\s+(?:\w+\s+){0,2}?challenges?\b[^.?!]*?\b(?:build|create|make|start)\s+"
+    r"(?:a|an)\s+(?:\w+\s+)?plan\b",
+    r"^(?:yes,?\s+)?build\s+(?:a|a\s+new)\s+plan$",                     # the chip "Yes, build a plan"
+)
+# A sentence that invites the user (would you like, you can, let's, if you have, ...) or starts with an offer verb.
+MIP_NEW_PLAN_OFFER_CUE_PATTERNS = (
+    r"\b(?:would you like|would you want|do you want|you'd like|you would like|you want to|you can|you could|"
+    r"you may|you might|feel free|let'?s|let us|shall (?:we|i)|should we|i can help|i could help|happy to help|"
+    r"i'd be glad|we can|we could|ready to|whenever you|if you have|if you've got|if there'?s|if there is|is there|"
+    r"are there|do you have|have you got|tell me|share with me)\b",
+    r"^(?:yes,?\s+|or\s+)?(?:want to|start|build|create|begin|work on|tackle|share|pick|choose|try)\b",
+)
+# Words about this chat's own MIP ("this step", "your plan", "step 2", its title): such a text is not a new offer.
+MIP_NEW_PLAN_THIS_MIP_PATTERN = (r"\b(?:this|the|your|these|that|each|every)\s+(?:\d+\s+)?(?:steps?|plan|mip|week|"
+                                 r"actions?|objective|goal|check-?ins?)\b|\b(?:step|week)\s+\d|\bthismip\b")
+MIP_NEW_PLAN_TITLE_PLACEHOLDER = 'thismip'
+# A reply that mentions a new chat is kept whole: it points to where a new plan goes (New chat in the menu).
+MIP_NEW_PLAN_OFFER_KEEP_MARKER = 'new chat'
 
 # ── MIP check-in messages (chatbot/services/mip/check_in_messages.py) ────────
 # extra_content key of a saved check-in message: the rule code it asked (e.g. ASK_START_DATE).
@@ -730,6 +805,8 @@ CHAT_HISTORY_LATEST_ID_KEY = 'latest_message_id'
 # through the channel layer with its own message type, handled by AsyncBaseConsumer.mip_check_ins_done.
 WS_EVENT_MIP_CHECK_INS_DONE = 'mip_check_ins_done'
 WS_CHANNEL_TYPE_MIP_CHECK_INS_DONE = 'mip.check_ins_done'
+# The saved CompanyChat id of a bot message, in the `text` of its (last) WebSocket frame
+WS_CHAT_ID_KEY = 'chat_id'
 # Keys on a check-in's channel-layer event (next to "type", never sent to the client): the chat and profile it was
 # written for. The socket drops it when it now serves another chat (AsyncBaseConsumer._check_in_is_for_this_chat).
 WS_CHANNEL_SESSION_KEY = 'session_id'
@@ -773,3 +850,12 @@ ADMIN_DATE_OPTION_LAST_30_DAYS = 'last_thirty_days'
 ADMIN_DATE_OPTION_LAST_MONTH = 'last_month'
 ADMIN_DATE_OPTION_SPECIFIC_DATES = 'select_date'
 ADMIN_DATE_OPTION_ON_DATE = 'on_date'
+
+# ── TTS pronunciations (chatbot/utils/audio_provider_utils.py apply_tts_pronunciations) ──
+# Key in a TextToSpeech Voice row's other_params: {term: spoken form}, e.g. {"MIP": "M I P"}. Only the text
+# sent to the TTS provider changes; the shown and saved message keeps the term as written.
+TTS_PRONUNCIATIONS_KEY = 'tts_pronunciations'
+# A term is 1 to this many ASCII letters or digits; longer or other terms are skipped.
+TTS_PRONUNCIATION_TERM_MAX_LENGTH = 32
+# Longest spoken form allowed; longer ones are skipped.
+TTS_PRONUNCIATION_VALUE_MAX_LENGTH = 100

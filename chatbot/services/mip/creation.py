@@ -19,7 +19,8 @@ unset). The plan
 is stored in English, from the LLM's original tool arguments, the same
 internal language as CompanyChat.message; MipDetails.language records the
 chat language, and the rendered files are in that language.
-Mip.title is the tool's `title` ("[challenge], [school or organisation]") with
+Mip.title is the tool's `title` (the challenge; MIPs saved before NOTE 50 of saathi_bot.py also name the
+school or organisation) with
 any leading plan label such as "Improvement Plan — " removed; the goal when empty.
 
 The first question is set in the same save (BE-03b): the check-in engine picks the flow's
@@ -29,9 +30,9 @@ question; the engine moves the next question to ASK_START_DATE tomorrow.
 A later complete download in a chat whose latest MIP is still open (or that is at its MIP limit) is
 an edit of that chat's MIP, even when the limit leaves room for another
 (update_mip_from_download; scope 1.5.0: a MIP's details can be changed until it is completed),
-also saved before the files are rendered: its title and details are replaced, a step whose
-action text is unchanged keeps its status, and a new length moves the planned end date and the
-next check-in. When the plan or title changed, the saved file links are cleared (they show the
+also saved before the files are rendered: its details are replaced (the goal and title stay as saved), a
+step whose action text is unchanged keeps its status, and a new length moves the planned end date and the
+next check-in. When the plan changed, the saved file links are cleared (they show the
 old plan) and save_mip_files adds the new ones; the unchanged plan downloaded again keeps its
 links until a new file replaces one. A MIP with its end date (completed) is not changed.
 Two downloads in one chat can render at the same time: save_mip_files saves a download's files only
@@ -83,8 +84,8 @@ class MipFollowup(NamedTuple):
     extra: dict              # extra_content: mip_ids and the chat's MIP tag in the sidebar (mip_indicator)
     check_in: str | None = None   # code of the rule the question asks (its extra_content.check_in)
     created: bool = True     # False: a later download of the chat's MIP (update_mip_from_download)
-    edited: bool = False     # with created=False: the download changed the saved plan or title
-    plan: dict | None = None   # the plan content this download saved and renders (save_mip_files checks it)
+    edited: bool = False     # with created=False: the download changed the saved plan
+    plan: dict | None = None   # the plan content this download saved, with the saved title (save_mip_files checks it)
 
 
 def is_mip_download(arguments):
@@ -173,8 +174,8 @@ def _text(value):
 
 def _clean_title(title):
     """
-    The MIP title without a leading plan label: "Improvement Plan — Basic Mathematics Concepts, LFGHS"
-    -> "Basic Mathematics Concepts, LFGHS". None when nothing is left (the caller then uses the goal).
+    The MIP title without a leading plan label: "Improvement Plan — Basic Mathematics Concepts"
+    -> "Basic Mathematics Concepts". None when nothing is left (the caller then uses the goal).
     """
     if not title:
         return None
@@ -408,7 +409,7 @@ def create_mip_from_download(*, chat_session, profile_id, company_bot, content, 
 class MipEdit(NamedTuple):
     """A later complete download saved on the chat's MIP (update_mip_from_download)."""
     mip: Mip
-    edited: bool   # the plan or the title changed; False: the unchanged plan downloaded again
+    edited: bool   # the plan changed; False: the unchanged plan downloaded again (a different title alone too)
 
 
 def update_mip_from_download(*, chat_session, profile_id, content, now=None):
@@ -420,11 +421,12 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
     Called, like create_mip_from_download, when the user clicks Download, before the plan's files are
     rendered, so the edit never depends on them; the caller adds the rendered files with save_mip_files.
 
-    The goal never changes once the MIP is created: the saved goal stays (the download path also renders
-    the files with it, see saved_mip_goal). The title and every other MipDetails field from the plan are
-    replaced; the language stays. A step whose action text is unchanged keeps its own status (done or
+    The goal and the title never change once the MIP is created: the saved goal stays (the download path
+    also renders the files with it, see saved_mip_goal), and the saved title stays, whatever title the model
+    sent (the files are still rendered from the tool's arguments; the MIP templates don't print the title). Every other MipDetails field from the
+    plan is replaced; the language stays. A step whose action text is unchanged keeps its own status (done or
     pending), also when the same text is in more than one step (see _keep_step_status); a new or reworded
-    step, and a new copy of a repeated step, is pending. When the plan or title changed, the saved file links are
+    step, and a new copy of a repeated step, is pending. When the plan changed, the saved file links are
     cleared, because they show the old plan (history reason "user edited plan"). The unchanged plan
     downloaded again changes nothing here: its links stay until save_mip_files replaces one. When the
     plan's length changes and the MIP has a start date, the planned end date and the next check-in are
@@ -454,6 +456,8 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
         details = mip.details
         if content['goal'] != details.goal:
             logger.info('[mip] MIP %s: the download changed the goal; the saved goal is kept', mip.pk)
+        if content['title'] != mip.title:
+            logger.info('[mip] MIP %s: the download sent a different title; the saved title is kept', mip.pk)
         plan = {
             'objective': content['objective'], 'duration_days': content['duration_days'],
             'action_steps': _keep_step_status(details.action_steps, content['action_steps']),
@@ -461,8 +465,8 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
         }
         plan_changed = any(getattr(details, field) != value for field, value in plan.items())
         length_changed = details.duration_days != content['duration_days']
-        mip_changed = mip.title != content['title']
-        edited = plan_changed or mip_changed
+        mip_changed = False
+        edited = plan_changed
         if edited:
             for field, value in plan.items():
                 setattr(details, field, value)
@@ -471,7 +475,6 @@ def update_mip_from_download(*, chat_session, profile_id, content, now=None):
             details._change_reason = MIP_HISTORY_REASON_PLAN_EDITED
             details.save()
 
-        mip.title = content['title']
         if length_changed and mip.start_date:
             mip.planned_end_date = check_in_engine.planned_end_date(mip.start_date, content['duration_days'])
             check_in_engine.update_next_check_in(mip, today=today)
@@ -498,7 +501,7 @@ def save_mip_files(*, mip_id, pdf_url, docx_url, reason, plan):
     """
     with transaction.atomic():
         details = MipDetails.objects.select_for_update().get(mip_id=mip_id)
-        # Read after the lock, so a title edited by the newer download is seen.
+        # Read after the lock, so the title saved now is compared (a download no longer changes it; admin can).
         title = Mip.objects.values_list('title', flat=True).get(pk=mip_id)
         if _plan_key(title, details) != _plan_key(plan['title'], plan):
             logger.info('[mip] files of MIP %s not saved: the plan changed while they were rendered', mip_id)
@@ -585,7 +588,7 @@ def _keep_step_status(old_steps, new_steps):
 def _plan_key(title, plan):
     """
     What a plan's files show: title, goal, objective, length, each step's action and week, and the success
-    indicators. `plan` is MipDetails or a content dict. Step status is left out: the files don't show it,
+    indicators. `plan` is MipDetails or a content dict; on a later download its title is the saved title. Step status is left out: the files don't show it,
     and marking a step done must not stop a download's files being saved.
     """
     def get(field):

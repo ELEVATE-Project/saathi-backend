@@ -11,17 +11,22 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   "Keep it" / "Change it" first (marked extra_content.start_date_change_asked); change_choice "change" asks for the
   new date only while that question is open (a typed "change my start date" gets the Keep it / Change it question
   first) and marks that bot message (extra_content.start_date_new_date_asked); only a date given in reply to it,
-  while it is still the chat's latest bot message, is saved. A guessed new date (start_date_guessed: a day worked out
-  from the user's words, such as "next Monday") is not saved: the reply proposes it ("Did you mean ...?",
-  extra_content.start_date_proposed) and keeps the question open; a date sent without the flag in a later turn (their
-  yes, or a calendar date they wrote) is saved. A date with no single day (start_date_vague) is never guessed: the
-  reply asks for an exact date. Within one turn, no date is saved after another start-date reply of that turn
-  (`turn_extra`), so a proposal is never confirmed by the model's own second call. If the bot wrote one of these
-  questions itself (no markers), a date given right after it gets a confirmation that names the change instead of
-  "Keep it" / "Change it" again (_question_before_own_reply). A real day before the MIP's creation day gets no
-  message: the result gives the dates and the model writes the reply (asking again, or Keep it / Change it when no
-  question was open). Every saved-date reply sets its chips itself
-  (quick_reply_chips: the Keep it / Change it pair, or none), so the model can't add its own.
+  while it is still the chat's latest bot message, is saved. When the new date came before "Keep it" / "Change it",
+  that question keeps it (extra_content.start_date_proposed): "Change it" right after it saves that date without
+  asking again, unless the model had marked it as a guess (extra_content.start_date_proposed_guessed): then it is
+  only proposed ("I understood ... Is that correct?"), like a guess sent along with "change". The model sending that
+  same day again without the flag (a copy, not a date the user wrote) keeps it a guess. A date sent along with
+  "change" wins over the kept one. A guessed new date (start_date_guessed: a day worked out from the user's words,
+  such as "next Monday") is not saved: the reply proposes it ("Did you mean ...?", extra_content.start_date_proposed)
+  and keeps the question open; a date sent without the flag in a later turn (their yes, or a calendar date they
+  wrote) is saved. A date with no single day (start_date_vague) is never guessed: the reply asks for an exact date.
+  Within one turn, no date is saved after another start-date reply of that turn (`turn_extra`), so a proposal is
+  never confirmed by the model's own second call; a guess it sends again gets the same proposal. If the bot wrote one
+  of these questions itself (no markers), a date given right after it gets a confirmation that names the change
+  instead of "Keep it" / "Change it" again (_question_before_own_reply). A real day before the MIP's creation day gets
+  no message: the result gives the dates and the model writes the reply (asking again, or Keep it / Change it when no
+  question was open). Every saved-date reply sets its chips itself (quick_reply_chips: the Keep it / Change it pair,
+  or none), so the model can't add its own.
 - claim_mip_completion {mip_id, withdraw?}: the user said the MIP is complete (or not, after all);
   completion.claim_completion. The result says whether the start date is still needed.
 - complete_mip {mip_id, end_date | end_date_unknown | no_usable_date}: saves the completion date in one step, with no
@@ -58,6 +63,7 @@ adds to the turn's reply. A tool never raises: a failure is reported to the mode
 import datetime
 import json
 import logging
+import unicodedata
 from typing import NamedTuple
 
 from django.utils import timezone
@@ -65,11 +71,13 @@ from django.utils import timezone
 from chatbot.constants.constants import (
     BOT_SENDER_PROFILE_ID, EXTRA_CONTENT_KEY, LOGGER_NAME, MIP_ACTION_CARRY_TEXT_KEY, MIP_ACTION_KEY,
     MIP_ACTION_LABEL_KEY, MIP_ACTION_LABEL_NEW_CHAT,
-    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CARRY_MAX_CHARS, MIP_ON_LIMIT_MESSAGE,
+    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CARRY_MAX_CHARS, MIP_NEW_CHAT_CARRY_KEPT_MARKS,
+    MIP_NEW_CHAT_CARRY_STOP_WORDS, MIP_ON_LIMIT_MESSAGE,
     MIP_START_DATE_CHANGE_ASKED_KEY, MIP_START_DATE_CHOICE_CHANGE, MIP_START_DATE_CHOICE_KEEP,
     MIP_START_DATE_CHIP_CHANGE, MIP_START_DATE_CHIP_KEEP, MIP_CONTEXT_START_DATE_OPEN_CHANGE,
     MIP_CONTEXT_START_DATE_OPEN_DATE, MIP_CONTEXT_START_DATE_OPEN_PROPOSAL,
-    MIP_START_DATE_NEW_DATE_ASKED_KEY, MIP_START_DATE_PROPOSED_KEY, MIP_TOOL_ARG_START_DATE_GUESSED,
+    MIP_START_DATE_NEW_DATE_ASKED_KEY, MIP_START_DATE_PROPOSED_GUESSED_KEY, MIP_START_DATE_PROPOSED_KEY,
+    MIP_TOOL_ARG_START_DATE_GUESSED,
     MIP_START_DATE_EXAMPLE_DAYS_AHEAD, MIP_TOOL_ARG_START_DATE_VAGUE, MIP_TOOL_NEXT_START_DATE_ASK_EXACT, MIP_TOOL_NEXT_START_DATE_VAGUE_FIRST_TIME,
     MIP_TOOL_RESULT_ASK_EXACT_DATE, QUICK_REPLY_CHIPS_KEY,
     MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_CHANGE_CHOICE, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE,
@@ -98,7 +106,7 @@ from chatbot.constants.constants import (
 from chatbot.constants.messages import (
     MIP_MSG_START_DATE_ASK_EXACT, MIP_MSG_START_DATE_ASK_NEW, MIP_MSG_START_DATE_CHANGED,
     MIP_MSG_START_DATE_CONFIRM_CHANGE, MIP_MSG_START_DATE_CONFIRM_CHANGE_TO, MIP_MSG_START_DATE_CONFIRM_GUESS,
-    MIP_MSG_START_DATE_SAME_AS_SAVED,
+    MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE, MIP_MSG_START_DATE_SAME_AS_SAVED,
     MIP_MSG_START_DATE_DEFAULTED, MIP_MSG_START_DATE_DEFAULTED_TODAY, MIP_MSG_START_DATE_KEEP_EXISTING,
     MIP_MSG_START_DATE_DEFAULTED_BEFORE_CREATION, MIP_MSG_START_DATE_DEFAULTED_BEFORE_CREATION_TODAY,
     MIP_MSG_START_DATE_KEPT, MIP_MSG_START_DATE_UPDATE_FAILED, MIP_MSG_START_DATE_SET,
@@ -199,8 +207,13 @@ def _set_start_date(mip, arguments, call):
     if mip.start_date is not None and mip.status != MipStatus.COMPLETED:
         # Read once, before any save, so a failed save below doesn't need the DB again.
         date_question = _date_question(session_id)
+        change_question = _change_question(session_id, mip)
+        # "Change it" with nothing else: the new date given before the question (kept on it) is the date to save.
+        arguments = _with_kept_change_date(mip, arguments, call, change_question, choice=choice, unknown=unknown,
+                                           no_usable_date=no_usable_date)
         gated = _saved_start_date_gate(mip, arguments, call, choice=choice, unknown=unknown,
-                                       no_usable_date=no_usable_date, date_question=date_question)
+                                       no_usable_date=no_usable_date, date_question=date_question,
+                                       change_question=change_question)
         if gated is not None:
             return gated
     elif mip.start_date is None and choice:
@@ -267,16 +280,22 @@ def _set_start_date(mip, arguments, call):
     return MipToolResult(text, extra)
 
 
-def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_date, date_question):
+def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_date, date_question, change_question):
     """
     The reply for a MIP that already has a start date, or None when the new date may be saved now (the user chose
     "Change it" and this is their reply to the question that asked for the date, or their unflagged yes to the date
-    proposed there). Nothing is saved here. `date_question` is _date_question() of this chat.
+    proposed there, or "Change it" with the new date given before the Keep it / Change it question or along with
+    the choice). Nothing is saved here. `date_question` is _date_question() of this chat, `change_question`
+    _change_question().
     """
     vague = _flag(arguments.get(MIP_TOOL_ARG_START_DATE_VAGUE)) and not no_usable_date
     # A vague reply has no day: a date sent with the flag is ignored, never guessed.
     start_date = None if (no_usable_date or vague) else arguments.get(MIP_TOOL_ARG_START_DATE)
     gave_date = bool(start_date) or unknown or no_usable_date or vague
+    guessed = _guessed(arguments, no_usable_date)
+    # Set when the date comes with "Change it" (kept on the question, or sent with the choice). Only read for a guess,
+    # which is then confirmed with MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE.
+    after_change_it = False
     # The chat's latest bot message: did it ask this MIP's new date ("What date ...?" or "Did you mean ...?")?
     asked_mip, _ = date_question
     question_open = asked_mip == mip.pk
@@ -285,18 +304,38 @@ def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_d
     if choice == MIP_START_DATE_CHOICE_KEEP and not asked:
         return _start_date_reply(MIP_TOOL_RESULT_KEPT, mip, MIP_MSG_START_DATE_KEPT, MIP_TOOL_NEXT_START_DATE_KEPT)
     if choice == MIP_START_DATE_CHOICE_CHANGE and not asked:
-        if not (_change_question_open(call.session_id, mip.pk) or question_open):
-            # Typed "change my start date" with no Keep it / Change it question open: ask that question first.
+        change_open = _change_question_open(call.session_id, mip.pk)
+        if not (change_open or question_open):
+            # Typed "change my start date" with no Keep it / Change it question open: ask that question first. A new
+            # date sent with it is kept on that question (with its guess flag), so "Change it" saves or confirms it.
             logger.info('[mip] MIP %s: change requested; asked whether to change %s (session %s)', mip.pk,
                         mip.start_date, call.session_id)
             return _start_date_reply(MIP_TOOL_RESULT_CONFIRM_CHANGE, mip, MIP_MSG_START_DATE_CONFIRM_CHANGE,
-                                     MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE)
-        logger.info('[mip] MIP %s: user chose to change the start date; new date asked (session %s)', mip.pk,
-                    call.session_id)
-        text = _result(MIP_TOOL_RESULT_ASK_NEW_DATE, mip_id=mip.pk,
-                       message=MIP_MSG_START_DATE_ASK_NEW.format(title=mip.title),
-                       next=MIP_TOOL_NEXT_START_DATE_ASK_NEW)
-        return MipToolResult(text, _new_date_question(mip))
+                                     MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE,
+                                     extra=_confirm_change_extra(mip, given=None if unknown
+                                                                 else _date_to_keep(mip, start_date),
+                                                                 guessed=guessed))
+        if change_open and start_date:
+            replied = _start_date_replied_this_turn(call)
+            # "Change it" with the new date (kept on the question, or sent with the choice): checked below like a
+            # reply to "What date ...?", so no second question for a date the user already gave; but not after
+            # another start-date reply of this turn. The saved date itself is no new date: a new one is asked, unless
+            # an earlier call of this turn has just saved it (then it is simply kept). A guess that an earlier call
+            # of this turn already proposed ("change" sent twice) is proposed again, never saved, so the reply
+            # doesn't also ask "What date ...?".
+            again = replied and guessed and _proposed_this_turn(call, mip, start_date)
+            asked = replied if parse_iso_date(start_date) == mip.start_date else (not replied or again)
+            after_change_it = asked
+        if asked:
+            logger.info('[mip] MIP %s: user chose to change the start date to %s, given before or with the choice '
+                        '(session %s)', mip.pk, start_date, call.session_id)
+        else:
+            logger.info('[mip] MIP %s: user chose to change the start date; new date asked (session %s)', mip.pk,
+                        call.session_id)
+            text = _result(MIP_TOOL_RESULT_ASK_NEW_DATE, mip_id=mip.pk,
+                           message=MIP_MSG_START_DATE_ASK_NEW.format(title=mip.title),
+                           next=MIP_TOOL_NEXT_START_DATE_ASK_NEW)
+            return MipToolResult(text, _new_date_question(mip))
     if vague:
         if asked or _question_before_own_reply(call.session_id, mip):
             logger.info('[mip] MIP %s: new start date with no single day; exact date asked (session %s)', mip.pk,
@@ -326,7 +365,6 @@ def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_d
         return _start_date_reply(MIP_TOOL_RESULT_REFUSED, mip, MIP_MSG_START_DATE_KEEP_EXISTING,
                                  MIP_TOOL_NEXT_START_DATE_KEPT)
     new_start = created_on if unknown else parse_iso_date(start_date)
-    guessed = _guessed(arguments, no_usable_date)
     if new_start == mip.start_date:
         if asked and guessed and not unknown:
             # A day worked out from the user's words that is already the saved date: ask for another date.
@@ -345,8 +383,15 @@ def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_d
         if guessed or _start_date_replied_this_turn(call):
             logger.info('[mip] MIP %s: new start date %s proposed, not saved (session %s)', mip.pk, new_start,
                         call.session_id)
+            if after_change_it:
+                return _proposal_reply(mip, new_start, template=MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE,
+                                       weekday=False)
             return _proposal_reply(mip, new_start)
         return None
+    if guessed and change_question[0] and _proposed_this_turn(call, mip, start_date):
+        # The model sent again, without "change", the guess this turn already proposed after "Change it": the same
+        # proposal again, never a second Keep it / Change it question.
+        return _proposal_reply(mip, new_start, template=MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE, weekday=False)
     if not unknown and _question_before_own_reply(call.session_id, mip):
         # The bot asked the date question in its own words (no markers): confirm this exact change, save nothing.
         logger.info('[mip] MIP %s: new start date %s after a start-date question without the tool; change confirmed '
@@ -354,17 +399,84 @@ def _saved_start_date_gate(mip, arguments, call, *, choice, unknown, no_usable_d
         return _proposal_reply(mip, new_start, template=MIP_MSG_START_DATE_CONFIRM_CHANGE_TO)
     logger.info('[mip] MIP %s: new start date %s not saved; asked whether to change %s', mip.pk, new_start,
                 mip.start_date)
+    # The question keeps this date (already checked above), so "Change it" saves it without asking for it again, or,
+    # for a guess, asks to confirm it.
     return _start_date_reply(MIP_TOOL_RESULT_CONFIRM_CHANGE, mip, MIP_MSG_START_DATE_CONFIRM_CHANGE,
-                             MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE)
+                             MIP_TOOL_NEXT_START_DATE_CONFIRM_CHANGE,
+                             extra=_confirm_change_extra(mip, given=None if unknown else new_start.isoformat(),
+                                                         guessed=guessed))
 
 
 _KEEP_OR_CHANGE_CHIPS = (MIP_START_DATE_CHIP_KEEP, MIP_START_DATE_CHIP_CHANGE)
 
 
-def _confirm_change_extra(mip):
-    """extra of a reply that asks "Would you like to change it?" for this MIP (chips Keep it / Change it)."""
-    return {**_change_question_ended(), MIP_START_DATE_CHANGE_ASKED_KEY: mip.pk,
+def _confirm_change_extra(mip, given=None, guessed=False):
+    """extra of a reply that asks "Would you like to change it?" for this MIP (chips Keep it / Change it). `given`:
+    the new date (YYYY-MM-DD) the user gave before it, kept so that "Change it" saves it without asking again.
+    `guessed`: that date was the model's guess (start_date_guessed), so "Change it" asks to confirm it instead."""
+    return {**_change_question_ended(), MIP_START_DATE_CHANGE_ASKED_KEY: mip.pk, MIP_START_DATE_PROPOSED_KEY: given,
+            MIP_START_DATE_PROPOSED_GUESSED_KEY: True if given and guessed else None,
             QUICK_REPLY_CHIPS_KEY: list(_KEEP_OR_CHANGE_CHIPS)}
+
+
+def _date_to_keep(mip, start_date):
+    """start_date (YYYY-MM-DD) when it could replace the saved start date (a real day, not before the creation day,
+    not the saved date), else None. Uses the same check as saving it."""
+    if check_start_date(status=mip.status, start_date=start_date, start_date_unknown=False,
+                        created_on=created_day(mip)):
+        return None
+    day = parse_iso_date(start_date)
+    return None if day == mip.start_date else day.isoformat()
+
+
+def _change_question(session_id, mip):
+    """(asked, date, guessed), read from the chat's latest bot message only: `asked` when that message is this MIP's
+    "Would you like to change it?" question, `date` the new date (YYYY-MM-DD) it keeps or None, `guessed` when that
+    date was the model's guess. After any later bot message (a side answer, a check-in): (False, None, False)."""
+    row = (CompanyChat.objects.filter(session=session_id, sender_id=BOT_SENDER_PROFILE_ID).order_by('-id')
+           .values_list(f'other_params__{EXTRA_CONTENT_KEY}__{MIP_START_DATE_CHANGE_ASKED_KEY}',
+                        f'other_params__{EXTRA_CONTENT_KEY}__{MIP_START_DATE_PROPOSED_KEY}',
+                        f'other_params__{EXTRA_CONTENT_KEY}__{MIP_START_DATE_PROPOSED_GUESSED_KEY}')
+           .first())
+    if not row or row[0] != mip.pk:
+        return False, None, False
+    kept = row[1] if isinstance(row[1], str) else None
+    return True, kept, kept is not None and row[2] is True
+
+
+def _with_kept_change_date(mip, arguments, call, change_question, *, choice, unknown, no_usable_date):
+    """`arguments`, or a copy of them (the model's own are never changed):
+    - "Change it" with no date: start_date set to the date kept on the latest Keep it / Change it question
+      (`change_question`), flagged start_date_guessed when it was the model's guess or the model sent the flag;
+    - a date sent without the flag that is the same day as a guess still waiting for the user (_pending_guess):
+      flagged, because the model copying that day is still that guess, not a date the user wrote.
+    Another date or any other answer sent wins, with its own flag."""
+    if unknown or no_usable_date or _flag(arguments.get(MIP_TOOL_ARG_START_DATE_VAGUE)):
+        return arguments
+    _, kept, kept_guessed = change_question
+    sent = arguments.get(MIP_TOOL_ARG_START_DATE)
+    if not sent:
+        if choice != MIP_START_DATE_CHOICE_CHANGE or not kept:
+            return arguments
+        flagged = kept_guessed or _true_like(arguments.get(MIP_TOOL_ARG_START_DATE_GUESSED))
+        return {**arguments, MIP_TOOL_ARG_START_DATE: kept, MIP_TOOL_ARG_START_DATE_GUESSED: flagged}
+    if not _guessed(arguments, no_usable_date) and _pending_guess(call, mip, sent, kept if kept_guessed else None):
+        return {**arguments, MIP_TOOL_ARG_START_DATE_GUESSED: True}
+    return arguments
+
+
+def _pending_guess(call, mip, start_date, kept_guess):
+    """True when start_date is the same day as a guess still waiting for the user's answer: `kept_guess` (kept on the
+    latest Keep it / Change it question), or a guess that an earlier call of this turn kept or proposed. A proposal
+    already sent in an earlier turn doesn't count: an unflagged date in reply to it is the user's yes."""
+    day = parse_iso_date(start_date)
+    extra = call.turn_extra
+    pending = [kept_guess]
+    if extra.get(MIP_START_DATE_CHANGE_ASKED_KEY) == mip.pk and extra.get(MIP_START_DATE_PROPOSED_GUESSED_KEY) is True:
+        pending.append(extra.get(MIP_START_DATE_PROPOSED_KEY))
+    if extra.get(MIP_START_DATE_NEW_DATE_ASKED_KEY) == mip.pk:
+        pending.append(extra.get(MIP_START_DATE_PROPOSED_KEY))
+    return day is not None and any(parse_iso_date(p) == day for p in pending if p)
 
 
 def _before_creation_fields(mip, given):
@@ -383,18 +495,19 @@ def _before_creation_confirm_reply(mip, given, saved_start):
 
 # extra of a reply that ends both start-date questions ("Would you like to change it?" and "What date ...?"): a later
 # call in the same turn (the tool loop merges every call's extra into the reply) can't leave either question open on a
-# reply that kept the saved date. Every reply about an already saved start date sets all three keys, and its chips
-# (none here), which replace any chips the model sends.
+# reply that kept the saved date. Every reply about an already saved start date sets all four start-date keys, and
+# its chips (none here), which replace any chips the model sends.
 def _change_question_ended():
     return {MIP_START_DATE_NEW_DATE_ASKED_KEY: None, MIP_START_DATE_CHANGE_ASKED_KEY: None,
-            MIP_START_DATE_PROPOSED_KEY: None, QUICK_REPLY_CHIPS_KEY: []}
+            MIP_START_DATE_PROPOSED_KEY: None, MIP_START_DATE_PROPOSED_GUESSED_KEY: None, QUICK_REPLY_CHIPS_KEY: []}
 
 
 def _new_date_question(mip, *, proposed=None):
     """extra of a reply that asks (or keeps asking) "What date ...?" for this MIP; `proposed` (YYYY-MM-DD) when it
     proposes a guessed date that the user still has to confirm. No chips."""
     return {MIP_START_DATE_NEW_DATE_ASKED_KEY: mip.pk, MIP_START_DATE_CHANGE_ASKED_KEY: None,
-            MIP_START_DATE_PROPOSED_KEY: proposed, QUICK_REPLY_CHIPS_KEY: []}
+            MIP_START_DATE_PROPOSED_KEY: proposed, MIP_START_DATE_PROPOSED_GUESSED_KEY: None,
+            QUICK_REPLY_CHIPS_KEY: []}
 
 
 def _day_text(day):
@@ -402,12 +515,14 @@ def _day_text(day):
     return f'{day:%A}, {format_day(day)}'
 
 
-def _proposal_reply(mip, new_start, *, template=MIP_MSG_START_DATE_CONFIRM_GUESS):
+def _proposal_reply(mip, new_start, *, template=MIP_MSG_START_DATE_CONFIRM_GUESS, weekday=True):
     """ "Did you mean <day>?" for a guessed new start date (or, with MIP_MSG_START_DATE_CONFIRM_CHANGE_TO, "Do you
-    want to change ... to <day>?"); nothing is saved and the date question stays open with that date proposed."""
+    want to change ... to <day>?"; with MIP_MSG_START_DATE_CONFIRM_GUESSED_CHANGE and weekday=False, "I understood
+    ... to <date>. Is that correct?"); nothing is saved and the date question stays open with that date proposed."""
+    day = _day_text(new_start) if weekday else format_day(new_start)
     text = _result(MIP_TOOL_RESULT_CONFIRM_DATE, mip_id=mip.pk, start_date=new_start.isoformat(),
                    saved_start_date=mip.start_date.isoformat(),
-                   message=template.format(start_date=_day_text(new_start), title=mip.title),
+                   message=template.format(start_date=day, title=mip.title),
                    next=MIP_TOOL_NEXT_START_DATE_CONFIRM_DATE)
     return MipToolResult(text, _new_date_question(mip, proposed=new_start.isoformat()))
 
@@ -441,6 +556,14 @@ def _start_date_replied_this_turn(call):
     """True when an earlier set_mip_start_date call of this turn already gave a reply about the saved start date
     (its extra holds the start-date keys): no date is saved after that in the same turn."""
     return MIP_START_DATE_NEW_DATE_ASKED_KEY in call.turn_extra
+
+
+def _proposed_this_turn(call, mip, start_date):
+    """True when an earlier set_mip_start_date call of this turn proposed this same day for this MIP."""
+    day = parse_iso_date(start_date)
+    extra = call.turn_extra
+    return (day is not None and extra.get(MIP_START_DATE_NEW_DATE_ASKED_KEY) == mip.pk
+            and parse_iso_date(extra.get(MIP_START_DATE_PROPOSED_KEY)) == day)
 
 
 def _plain_bot_reply(extra, question_chips=None):
@@ -495,9 +618,13 @@ def start_date_question_line(session_id, mip):
 def _guessed(arguments, no_usable_date):
     """True when the model marked a given start date as its guess (start_date_guessed). Any true-like value counts
     (also 1), so an odd flag never lets a guess be saved unconfirmed."""
-    value = arguments.get(MIP_TOOL_ARG_START_DATE_GUESSED)
-    flagged = _flag(value) if isinstance(value, str) else bool(value)
-    return flagged and bool(arguments.get(MIP_TOOL_ARG_START_DATE)) and not no_usable_date
+    return (_true_like(arguments.get(MIP_TOOL_ARG_START_DATE_GUESSED)) and bool(arguments.get(MIP_TOOL_ARG_START_DATE))
+            and not no_usable_date)
+
+
+def _true_like(value):
+    """A model flag that counts as set: true, "true" / "yes" / "1", or any other truthy value such as 1."""
+    return _flag(value) if isinstance(value, str) else bool(value)
 
 
 def _start_date_reply(result, mip, template, next_line, *, start=None, extra=None):
@@ -698,19 +825,41 @@ def _suggest_new_chat(mip, arguments, on_limit):
 
 
 def _carry_text(new_challenge, known_details):
-    """The new chat's first message: the request, then a blank line and the details (blank parts dropped)."""
+    """The new chat's first message: the request, then a blank line and the details (blank parts dropped, and
+    details that only restate the request dropped, so the problem appears once)."""
     request = new_challenge.strip() if isinstance(new_challenge, str) else ''
     if not request:
         return ''
     details = known_details.strip() if isinstance(known_details, str) else ''
-    if details and _plain(details) in _plain(request):
-        details = ''   # the model already put the details in the request: don't repeat them
+    if details and (_plain(details) in _plain(request) or _content_words(details) <= _content_words(request)):
+        details = ''   # the details only repeat the request (no word it lacks): don't repeat them
     text = f'{request}\n\n{details}' if details else request
     return text[:MIP_NEW_CHAT_CARRY_MAX_CHARS].strip()
 
 
 def _plain(text):
     return ' '.join(text.split()).casefold()
+
+
+def _content_words(text):
+    """The words of text that carry meaning: lowercase, punctuation trimmed from each end, stop words left out.
+    Words are compared exactly (no stemming), so a number, a negation or another word form counts as new. Word
+    order is not compared: request and details come from the same turn, so they describe the same problem."""
+    return {_trim_punctuation(word) for word in text.casefold().split()} - MIP_NEW_CHAT_CARRY_STOP_WORDS - {''}
+
+
+def _trim_punctuation(word):
+    """word without punctuation at its start and end ("school." -> "school"); inside it stays ("isn't"), and so do
+    marks that change a number ("30%")."""
+    def trimmed(ch):
+        return unicodedata.category(ch).startswith('P') and ch not in MIP_NEW_CHAT_CARRY_KEPT_MARKS
+
+    start, end = 0, len(word)
+    while start < end and trimmed(word[start]):
+        start += 1
+    while end > start and trimmed(word[end - 1]):
+        end -= 1
+    return word[start:end]
 
 
 def _refused(mip, result):

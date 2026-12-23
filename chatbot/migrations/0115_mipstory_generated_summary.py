@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('chatbot', '0113_mip_completion_invalid_attempts'),
+        ('chatbot', '0114_mip_help_note_backfill'),
     ]
 
     operations = [

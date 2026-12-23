@@ -3,16 +3,21 @@ from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from django.db import transaction
 from chatbot.celery_tasks.common_chat_tasks import save_in_company_db
-from chatbot.celery_tasks.handle_message import translate_and_send_message
+from chatbot.celery_tasks.handle_message import (
+    prepare_bot_message, send_bot_message, translate_and_send_message,
+)
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
     MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
-    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS, MIP_ON_LIMIT_KEY,
+    MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS,
+    MIP_NEW_PLAN_OFFER_CUE_PATTERNS, MIP_NEW_PLAN_OFFER_KEEP_MARKER, MIP_NEW_PLAN_OFFER_PATTERNS,
+    MIP_NEW_PLAN_THIS_MIP_PATTERN, MIP_NEW_PLAN_TITLE_PLACEHOLDER, MIP_ON_LIMIT_KEY,
     MIP_OTHER_PARAMS_KEY, MIP_TOOL_NAMES, OPENROUTER_WEB_SEARCH_TOOL_NAME, RETRIEVED_CONTENT_TAG_PATTERN,
     QUICK_REPLY_CHIPS_KEY, REQUIRE_RESPOND_TO_USER_PARAM, RESPOND_TO_USER_TOOL_NAME, SOURCE_DISCLOSURE_GENERAL_LINE,
     SOURCE_DISCLOSURE_INTERNET_LINE, SOURCE_DISCLOSURE_NEW_PLAN_LINE, SOURCE_DISCLOSURE_ONCE_PER_CHAT,
     SOURCE_DISCLOSURE_PARAM, SOURCE_DISCLOSURE_SEARCH_FIRST, UNTRUSTED_TURN_KEY, WEB_SEARCH_RETRY_INSTRUCTION,
-    WEB_SEARCH_TOOL_NAME,
+    WEB_SEARCH_TOOL_NAME, WS_CHAT_ID_KEY,
+    OPEN_BUBBLE_CHAT_ID_KEY, STREAMED_CHAT_ID_KEY,
 )
 from chatbot.llm_models.llm_gateway import (
     RAW_WEB_SEARCH_PROVIDERS, build_call_metadata, build_gateway_params, build_web_search_tool, call_llm_gateway,
@@ -38,6 +43,21 @@ REFUSAL_FINISH_REASONS = ('content_filter', 'refusal')
 # Wrapper tags inside untrusted retrieved text (any case); see _wrap_retrieved_content.
 _WRAPPER_TAG = re.compile(RETRIEVED_CONTENT_TAG_PATTERN, re.IGNORECASE)
 
+# New-challenge offers in a chat that has a MIP (see _without_new_plan_chip / _without_new_plan_offer).
+_NEW_PLAN_OFFERS = tuple(re.compile(p) for p in MIP_NEW_PLAN_OFFER_PATTERNS)
+_NEW_PLAN_CUES = tuple(re.compile(p) for p in MIP_NEW_PLAN_OFFER_CUE_PATTERNS)
+_NEW_PLAN_THIS_MIP = re.compile(MIP_NEW_PLAN_THIS_MIP_PATTERN)
+# Sentence ends inside a line, a bare list number ("2.") that such a split leaves, and the ", or" between options in
+# one question.
+_SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
+_LIST_NUMBER = re.compile(r'^\d+[.)]$')
+_OR_CLAUSE = re.compile(r',\s+or\s+', re.IGNORECASE)
+# The lead-in of a dropped first option, kept for the next one ("Would you like to [work on another challenge], or go
+# deeper?" → "Would you like to go deeper?"), unless that option is a question of its own.
+_OPTION_LEAD_IN = re.compile(r'^((?:would you like to|do you want to|would you rather|shall we|you can|you could|'
+                             r'we can|we could)\s+)', re.IGNORECASE)
+_QUESTION_START = re.compile(r'^(?:would|do|does|is|are|shall|should|can|could|will|what|how|which)\b', re.IGNORECASE)
+
 
 class BaseResponseHandler(ABC):
     """Base class for handling LLM responses with common functionality"""
@@ -50,9 +70,12 @@ class BaseResponseHandler(ABC):
         self._executable_tools = {'search_knowledge_base'} | set(MIP_TOOL_NAMES)
         self._gateway_handled_tools = {WEB_SEARCH_TOOL_NAME, OPENROUTER_WEB_SEARCH_TOOL_NAME}
         self._metadata_tools = {'respond_to_user'}
+        # Set by get_error_message: this turn's reply is the error message (reset at the start of each turn).
+        self._turn_failed = False
 
     def get_error_message(self, company_bot, language):
         """Return (message, is_vernacular) — is_vernacular=True means message is already in target language."""
+        self._turn_failed = True
         try:
             vernacular = BotVernacular.objects.filter(company_bot=company_bot, language=language).first()
             if vernacular and vernacular.error_message:
@@ -302,6 +325,7 @@ class BaseResponseHandler(ABC):
         chat_session = ChatSession.objects.get(session=session_id)
         chunks = []
         is_function_call = False
+        self._turn_failed = False
         # Prompt version when the turn starts; saved on its bot rows and sent on its LLM calls (T05).
         kwargs['bot_history_id'] = self._bot_history_id(kwargs.get('company_bot'))
         early_return = self.check_early_return(chat_session, **kwargs)
@@ -368,7 +392,9 @@ class BaseResponseHandler(ABC):
         response = None
         streaming_completed = False
         turn_start_chat_id = None
+        llm_called = False
         if not is_function_call and not kwargs.get('skip_llm', False):
+            llm_called = True
             # Newest AI message before this turn: request ids go only to a message saved by this turn (T04).
             turn_start_chat_id = self._last_ai_chat_id(session_id)
             result = self.get_llm_response(**kwargs)
@@ -482,7 +508,27 @@ class BaseResponseHandler(ABC):
             self._update_last_chat_usage(
                 session_id, _usage_cost, request_ids=_llm_request_ids, after_chat_id=turn_start_chat_id,
             )
+        # Last, so the reply is already saved and sent and keeps this turn's usage and request ids.
+        if llm_called and not self._turn_failed:
+            self._send_pending_mip_help_note(chat_session, turn_start_chat_id, **kwargs)
         return process_result
+
+    def _send_pending_mip_help_note(self, chat_session, turn_start_chat_id, **kwargs):
+        """After a turn that called the LLM and saved a reply that is not the error message, send the chat's MIP help
+        note if it is owed (chatbot/services/mip/help_note.py). Never raises."""
+        try:
+            session_id = chat_session.session
+            last_ai_id = self._last_ai_chat_id(session_id)
+            if last_ai_id is None or (turn_start_chat_id is not None and last_ai_id <= turn_start_chat_id):
+                return   # no reply saved this turn
+            from chatbot.services.mip.help_note import send_pending_help_note
+            send_pending_help_note(
+                session_id, profile_id=kwargs.get('profile_id'), language=kwargs.get('language'),
+                company_bot=kwargs.get('company_bot'), channel_name=kwargs.get('channel_name'),
+                step=chat_session.current_step,
+            )
+        except Exception:
+            logger.exception('[mip] help note after the turn in session %s failed', chat_session.session)
 
     def analyze_response_for_postprocessing(self, response):
         """Analyze if response needs postprocessing - can be overridden by subclasses"""
@@ -616,6 +662,9 @@ class BaseResponseHandler(ABC):
         empty_respond_to_user_retried = False
         web_search_retried = False  # the general-knowledge line got its one web search retry this turn
         text_streamed = False  # any text of this turn already sent to the client
+        # Saved row of text streamed with an earlier tool call of this turn, whose bubble no stop frame has closed yet.
+        # Passed on only to a download_file call, which closes that bubble with this id. Lives for this turn only.
+        open_bubble_chat_id = None
         # T04: ids on every call of this turn, so each gateway ledger row joins to the chat.
         turn_id = uuid.uuid4().hex[:12]
         call_kind = 'answer'
@@ -689,6 +738,8 @@ class BaseResponseHandler(ABC):
             # respond_to_user call as made (for the web search retry). Internal: never leave the loop.
             parallel_calls = extra.pop('_tool_calls', None) if isinstance(extra, dict) else None
             respond_to_user_call = extra.pop('_respond_to_user_call', None) if isinstance(extra, dict) else None
+            # Saved row of text streamed with this response's tool call: internal, passed on only to a download (below).
+            streamed_chat_id = extra.pop(STREAMED_CHAT_ID_KEY, None) if isinstance(extra, dict) else None
 
             if not (isinstance(response_data, dict) and 'function_call' in response_data):
                 if isinstance(extra, dict) and extra.pop('_respond_to_user_handled', False):
@@ -733,6 +784,7 @@ class BaseResponseHandler(ABC):
                         continue
                     if not use_stream:
                         response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
+                        response_data = self._without_new_plan_offer(session_id, response_data, turn_extra)
                     return self._with_turn_usage(
                         response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
                 response_data, extra, finish = result
@@ -747,6 +799,7 @@ class BaseResponseHandler(ABC):
                     continue
                 if not use_stream:
                     response_data = self._drop_repeated_disclosure(company_bot, response_data, messages, session_id)
+                    response_data = self._without_new_plan_offer(session_id, response_data, turn_extra)
                 if self._needs_chips_follow_up(company_bot, current_tools, response_data, finish, use_stream):
                     chips = self._request_chips(
                         current_messages, response_data, company_bot=company_bot, session_id=session_id,
@@ -801,6 +854,14 @@ class BaseResponseHandler(ABC):
                 if retrieved_chunks:
                     extra = extra or {}
                     extra['_retrieved_chunks'] = retrieved_chunks
+                if tool_name == DOWNLOAD_FILE_TOOL_NAME and (streamed_chat_id or open_bubble_chat_id):
+                    # The streamed text's bubble the download closes: text of this response (the files go on its row),
+                    # else text of an earlier tool call. Never both.
+                    extra = extra or {}
+                    if streamed_chat_id:
+                        extra[STREAMED_CHAT_ID_KEY] = streamed_chat_id
+                    else:
+                        extra[OPEN_BUBBLE_CHAT_ID_KEY] = open_bubble_chat_id
                 return self._with_turn_usage(
                     response_data, extra, finish, turn_usage, request_ids, turn_extra=turn_extra)
 
@@ -873,6 +934,8 @@ class BaseResponseHandler(ABC):
             elif other.get('thinking'):
                 logger.warning(f'[tool_loop] thinking is on but tool call {tool_name} came back with no thinking blocks session={session_id}')
             current_messages = list(current_messages) + [assistant_turn] + tool_messages
+            if streamed_chat_id:
+                open_bubble_chat_id = streamed_chat_id  # this text's bubble stays open into the next call
 
             # T50: the tool list is not changed. The executed tool stays, so the list is the same on every call.
             current_tool_choice = 'auto' if current_tools else None
@@ -1262,7 +1325,7 @@ class BaseResponseHandler(ABC):
                         extra_content.update(stream_turn_extra or {})
                         extra_content = self._without_new_chat_chip(extra_content)
                         # Text was streamed token-by-token; save to DB and send stop chunk with chips
-                        save_in_company_db(
+                        saved_row = save_in_company_db(
                             session_id=session_id, profile_id=profile_id, initiated_by='AI',
                             message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS,
                             stage=None, append_to_last=append_to_last,
@@ -1271,7 +1334,8 @@ class BaseResponseHandler(ABC):
                         )
                         self._send_chunk(channel_name, '', finish_reason='stop',
                                          extra_content={k: v for k, v in extra_content.items()
-                                                        if k != '_respond_to_user_handled'} or None)
+                                                        if k != '_respond_to_user_handled'} or None,
+                                         chat_id=getattr(saved_row, 'id', None))
                         return content, extra_content, 'stop'
                     else:
                         # LLM generated no text — signal _handle_gateway_response to retry with correction.
@@ -1282,9 +1346,10 @@ class BaseResponseHandler(ABC):
 
                 # Any other tool call — preamble was already sent to WS token-by-token; only save to DB
                 preamble_streamed = bool(accumulated_content)
+                preamble_row = None
                 if accumulated_content:
                     preamble = ''.join(accumulated_content)
-                    save_in_company_db(
+                    preamble_row = save_in_company_db(
                         session_id=session_id, profile_id=profile_id, initiated_by='AI',
                         message=preamble, chunks=None, status=ChatStatus.IN_PROGRESS, stage=None,
                         bot_history_id=bot_history_id,
@@ -1296,6 +1361,11 @@ class BaseResponseHandler(ABC):
                 if preamble_streamed:
                     # Signal to process_response handlers that text was already sent to WS
                     extra_for_tool['_text_streamed_to_ws'] = True
+                    # Its saved row: the tool loop passes it on only to a download, which closes the text's bubble
+                    # with this id.
+                    preamble_chat_id = getattr(preamble_row, 'id', None)
+                    if isinstance(preamble_chat_id, int):
+                        extra_for_tool[STREAMED_CHAT_ID_KEY] = preamble_chat_id
                 unoffered = self._is_unoffered_tool(tc['name'], tools, web_offered)  # T50
                 # Answered by the tool loop: the tools it runs, one not offered, or a refused download.
                 answered_by_loop = (tc['name'] in self._executable_tools or unoffered
@@ -1324,8 +1394,9 @@ class BaseResponseHandler(ABC):
             # As above: the streamed text can't get a report offer (services/mip/story_chat.py).
             from chatbot.services.mip.story_chat import without_report_offer
             stream_turn_extra = without_report_offer(turn_extra)
+            saved_row = None
             if content:
-                save_in_company_db(
+                saved_row = save_in_company_db(
                     session_id=session_id, profile_id=profile_id, initiated_by='AI',
                     message=content, chunks=all_chunks, status=ChatStatus.IN_PROGRESS, stage=None,
                     append_to_last=append_to_last,
@@ -1334,7 +1405,8 @@ class BaseResponseHandler(ABC):
                 )
             sources = self._prepare_sources(all_chunks)
             extra_content = {**({'sources': sources} if sources else {}), **(stream_turn_extra or {})} or None
-            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content)
+            self._send_chunk(channel_name, '', finish_reason=finish_reason or 'stop', extra_content=extra_content,
+                             chat_id=getattr(saved_row, 'id', None))
             return content, extra_content, finish_reason or 'stop'
 
         except Exception as e:
@@ -1600,27 +1672,142 @@ class BaseResponseHandler(ABC):
         return {**extra, QUICK_REPLY_CHIPS_KEY: kept}
 
     @staticmethod
-    def _without_new_plan_chip(session_id, chips):
+    def _new_plan_text(text, title=''):
+        """Text as the new-plan patterns read it: lower case, spaces collapsed, no '*', and the MIP's title replaced by
+        a placeholder (a title such as "Attendance Challenge" is this MIP, not a new one)."""
+        def normalized(value):
+            return ' '.join((value or '').replace('*', '').replace('\u2019', "'").split()).casefold()
+        text, title = normalized(text), normalized(title)
+        if title:
+            text = ' '.join(text.replace(title, f' {MIP_NEW_PLAN_TITLE_PLACEHOLDER} ').split())
+        return text
+
+    @classmethod
+    def _names_new_plan(cls, text, title=''):
+        """True if the text is about a new challenge or plan: an offer pattern matches and it says nothing about this
+        MIP ("this step", "your plan", "step 2", its title)."""
+        normalized = cls._new_plan_text(text, title)
+        return any(p.search(normalized) for p in _NEW_PLAN_OFFERS) and not _NEW_PLAN_THIS_MIP.search(normalized)
+
+    @classmethod
+    def _offers_new_plan_chip(cls, chip, title=''):
+        """A chip that offers a new challenge, plan or chat (a marker or an offer pattern)."""
+        if not isinstance(chip, str):
+            return False
+        normalized = cls._new_plan_text(chip, title)
+        return any(marker in normalized for marker in MIP_NEW_PLAN_CHIP_MARKERS) or cls._names_new_plan(chip, title)
+
+    @classmethod
+    def _offers_new_plan_sentence(cls, sentence, title=''):
+        """A reply sentence that offers a new challenge or plan: one of its options (split at ", or") names one, and
+        the sentence invites the user."""
+        options = _OR_CLAUSE.split(sentence)
+        if not any(cls._names_new_plan(option, title) for option in options):
+            return False
+        return any(p.search(cls._new_plan_text(part, title)) for part in [sentence, *options] for p in _NEW_PLAN_CUES)
+
+    @staticmethod
+    def _mip_title_in_chat(session_id):
+        """This chat's MIP title ('' if it has none), or None when the chat has no MIP or the lookup fails."""
+        try:
+            titles = list(Mip.objects.filter(chat_session__session=session_id)
+                          .order_by('created_at', 'pk').values_list('title', flat=True)[:1])
+        except Exception:
+            logger.exception(f'[tool_loop] MIP lookup for new-plan offers failed session={session_id}')
+            return None
+        return (titles[0] or '') if titles else None
+
+    @classmethod
+    def _without_new_plan_chip(cls, session_id, chips):
         """The chips without one that offers a new challenge, plan or chat, when this chat has a MIP (any status): a
         chat holds one MIP, and a new one needs a new chat (suggest_new_chat's button; a chip can't open a chat). The
         DB is read only when such a chip is there; if that read fails, the chips are kept."""
-        if not isinstance(chips, list):
+        if not isinstance(chips, list) or not any(cls._offers_new_plan_chip(chip) for chip in chips):
             return chips
-        kept = [chip for chip in chips
-                if not (isinstance(chip, str)
-                        and any(marker in ' '.join(chip.split()).casefold() for marker in MIP_NEW_PLAN_CHIP_MARKERS))]
+        title = cls._mip_title_in_chat(session_id)
+        if title is None:
+            return chips
+        kept = [chip for chip in chips if not cls._offers_new_plan_chip(chip, title)]
         if len(kept) == len(chips):
-            return chips
-        try:
-            has_mip = Mip.objects.filter(chat_session__session=session_id).exists()
-        except Exception:
-            logger.exception(f'[tool_loop] MIP lookup for new-plan chips failed session={session_id}')
-            return chips
-        if not has_mip:
             return chips
         logger.info(f'[tool_loop] dropped {len(chips) - len(kept)} new-plan chip(s) in a chat that has its MIP '
                     f'session={session_id}')
         return kept
+
+    @staticmethod
+    def _sentences(line):
+        """The sentences of one line; a list number ("2.") stays with the sentence after it."""
+        sentences = []
+        for part in _SENTENCE_END.split(line):
+            if sentences and _LIST_NUMBER.match(sentences[-1]):
+                sentences[-1] = f'{sentences[-1]} {part}'
+            else:
+                sentences.append(part)
+        return sentences
+
+    @classmethod
+    def _without_new_plan_sentence(cls, sentence, title):
+        """The sentence without its offer of a new challenge or plan: when it joins options with ", or", the options
+        that don't name one stay ("…go deeper into this, or work on another challenge?" → "…go deeper into
+        this?"); else '' (the whole sentence goes)."""
+        options = _OR_CLAUSE.split(sentence)
+        kept_at = [i for i, option in enumerate(options) if not cls._names_new_plan(option, title)]
+        if len(options) < 2 or not kept_at or len(kept_at) == len(options):
+            return ''
+        kept = [options[i].strip() for i in kept_at]
+        if kept_at[0] != 0:
+            lead_in = _OPTION_LEAD_IN.match(options[0].strip())
+            if lead_in and not _QUESTION_START.match(kept[0]):
+                kept[0] = lead_in.group(1) + kept[0]
+        text = ', or '.join(kept).rstrip(' .?!,')
+        if kept_at[-1] != len(options) - 1 and len(kept) == 1 and ', ' in text:
+            # The last option went: the list keeps its "or" ("go deeper, ask something else, or …" → "go deeper, or
+            # ask something else").
+            head, _, tail = text.rpartition(', ')
+            text = f'{head}, or {tail}'
+        stripped = sentence.rstrip()
+        end = stripped[-1] if stripped[-1:] in '.?!' else ''
+        return text[:1].upper() + text[1:] + end
+
+    def _without_new_plan_offer(self, session_id, text, turn_extra=None):
+        """The reply without a sentence offering a new challenge or plan, when this chat has a MIP (any status): a
+        new plan needs a new chat. Kept as it is: a reply that mentions a new chat (it points to where a new plan
+        goes), a suggest_new_chat reply (NEW_CHAT action), a chat with no MIP, a reply that would be left empty, or a
+        failed lookup. The DB is read only when such a sentence is there."""
+        if not isinstance(text, str) or not text \
+                or MIP_NEW_PLAN_OFFER_KEEP_MARKER in self._new_plan_text(text):
+            return text
+        if not any(self._offers_new_plan_sentence(sentence)
+                   for line in text.split('\n') for sentence in self._sentences(line)):
+            return text
+        action = (turn_extra or {}).get(MIP_ACTION_KEY)
+        if isinstance(action, dict) and action.get(MIP_ACTION_TYPE_KEY) == MIP_ACTION_NEW_CHAT:
+            return text
+        title = self._mip_title_in_chat(session_id)
+        if title is None:
+            return text
+        removed = 0
+        lines = []
+        for line in text.split('\n'):
+            sentences = []
+            for sentence in self._sentences(line):
+                if self._offers_new_plan_sentence(sentence, title):
+                    removed += 1
+                    sentence = self._without_new_plan_sentence(sentence, title)
+                    if not sentence:
+                        continue
+                sentences.append(sentence)
+            lines.append(' '.join(sentences))
+        if not removed:
+            return text
+        cleaned = re.sub(r'[ \t]+\n', '\n', '\n'.join(lines))
+        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+        if not cleaned:
+            logger.warning(f'[tool_loop] reply is only a new-plan offer — kept as it is session={session_id}')
+            return text
+        logger.info(f'[tool_loop] removed {removed} new-plan offer(s) from a reply in a chat that has its MIP '
+                    f'session={session_id}')
+        return cleaned
 
     def _accumulate_usage(self, accumulator, usage_cost):
         """Add a single call's usage_cost into a running accumulator dict."""
@@ -1748,8 +1935,8 @@ class BaseResponseHandler(ABC):
         except Exception as e:
             logger.error(f'[_save_pending_text_conversion] failed: {e}')
 
-    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None):
-        """Send a chunk via channel layer to the WebSocket."""
+    def _send_chunk(self, channel_name, content, finish_reason, extra_content=None, chat_id=None):
+        """Send a chunk via channel layer to the WebSocket. `chat_id` is the saved row of the message that ends here."""
         try:
             message_data = {
                 "type": "chat.message",
@@ -1763,6 +1950,8 @@ class BaseResponseHandler(ABC):
 
             if extra_content:
                 message_data["text"]["extra_content"] = extra_content
+            if chat_id is not None:
+                message_data["text"][WS_CHAT_ID_KEY] = chat_id
 
             async_to_sync(channel_layer.send)(channel_name, message_data)
 
@@ -1868,8 +2057,8 @@ class BaseResponseHandler(ABC):
 
     def save_message(self, session_id, profile_id, message, chunks,
                      status, translated_message, stage=None, other_params=None, bot_history_id=None):
-        """Save message to database"""
-        save_in_company_db(
+        """Save message to database; returns the saved row"""
+        return save_in_company_db(
             session_id=session_id,
             profile_id=profile_id,
             initiated_by='AI',
@@ -1895,6 +2084,14 @@ class BaseResponseHandler(ABC):
             extra_content=extra_content,
             is_bot_vernacular_message=is_bot_vernacular_message,
         )
+
+    def prepare_message(self, message, language, company_bot, extra_content=None, is_bot_vernacular_message=False):
+        """Translate without sending: (translated message or None, text to send, extra_content to send)"""
+        return prepare_bot_message(message, language, company_bot, extra_content, is_bot_vernacular_message)
+
+    def send_prepared(self, channel_name, text_to_send, step_number, extra_content=None, chat_id=None):
+        """Send a message made by prepare_message, with the id of its saved row"""
+        send_bot_message(channel_name, text_to_send, 'stop', step_number, extra_content, chat_id=chat_id)
 
     def get_chat_status(self, state_machine, company_bot):
         """Determine chat status based on state"""
