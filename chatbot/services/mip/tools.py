@@ -79,6 +79,7 @@ from chatbot.constants.constants import (
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
     MIP_CHECK_IN_CLAIM_REPLY_DAYS, MIP_CHECK_IN_KEY, MIP_COMPLETION_REFUSED_FUTURE, MIP_TOOL_NEXT_END_DATE_FUTURE,
+    MIP_COMPLETION_REFUSED_COMPLETED, MIP_TOOL_NEXT_END_DATE_COMPLETED,
     MIP_COMPLETION_REFUSED_NOT_CLAIMED, MIP_START_DATE_REFUSED_ALREADY_SET, MIP_START_DATE_REFUSED_COMPLETED, MIP_DOWNLOAD_NEXT_NEEDS_FRESH_REPLY, MIP_TOOLS_ALLOWED_WITH_RETRIEVED_TEXT,
     MIP_TOOL_NAMES, MIP_TOOL_NEXT_CLAIM_ASK_END_DATE, MIP_TOOL_NEXT_CLAIM_ASK_START_DATE, MIP_TOOL_NEXT_CLAIM_FIRST,
     MIP_TOOL_NEXT_CLAIM_WITHDRAWN, MIP_TOOL_NEXT_CLOSED, MIP_TOOL_NEXT_COMPLETED,
@@ -723,6 +724,15 @@ def _complete(mip, arguments, call):
             message = MIP_MSG_END_DATE_FUTURE_AFTER_CHECK_IN if _claim_answered_check_in(mip) else result.message
             return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, message=message,
                                          next=MIP_TOOL_NEXT_END_DATE_FUTURE), {})
+        if result.reason == MIP_COMPLETION_REFUSED_COMPLETED:
+            # Already completed: the model tells them from the saved title and day (read fresh, in case another
+            # message completed it just now).
+            mip.refresh_from_db(fields=['title', 'end_date'])
+            if mip.end_date is None:   # un-completed meanwhile (admin): the fixed reply, written under the lock
+                return _refused(mip, result)
+            return MipToolResult(_result(MIP_TOOL_RESULT_REFUSED, mip_id=mip.pk, title=mip.title,
+                                         end_date_text=format_day(mip.end_date),
+                                         next=MIP_TOOL_NEXT_END_DATE_COMPLETED), {})
         return _refused(mip, result)
     saved = result.mip
     end_date_text = format_day(saved.end_date)

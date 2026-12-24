@@ -283,13 +283,21 @@ MIP_CONTEXT_START_DATE_QUESTION_LINE = (
     f'the "change it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
     'instead of the side-question closing. For "What date ...?" use no chips'
 )
+# The completion date of a completed MIP can't change. What the reply says when the user asks to change it: written
+# by the model from the MIP's real title and completion day (MIP block line below and complete_mip's result).
+MIP_COMPLETION_DATE_LOCKED_REPLY = (
+    "tell them in your own plain words, warmly and briefly, that their **[title]** MIP was already completed on "
+    "[completion day] (written out, not bold), so that date can no longer be changed, and that their progress and "
+    "effort are safely recorded"
+)
 # Line in the MIP facts block (context.py) once a MIP has its end date: nothing in it can be changed. A request to
 # change it is refused kindly, without offering a new plan here (one MIP per chat; a new one needs a new chat).
 MIP_CONTEXT_COMPLETED_DATES_LINE = (
     '- it is completed, so nothing in it can be changed: not its goal, objective, action steps, success indicators, '
     'start date or completion date. If the user asks to change any of it, say so kindly and briefly, and that they '
-    'can still ask anything about it. Never offer to start a new or fresh plan: this chat holds one MIP. Only when '
-    'the user asks for a new challenge or plan, follow the next line'
+    f'can still ask anything about it. If they ask to change the completion date, {MIP_COMPLETION_DATE_LOCKED_REPLY} '
+    '([completion day]: the "completed on" day above). Never offer to start a new or fresh plan: this chat holds one '
+    'MIP. Only when the user asks for a new challenge or plan, follow the next line'
 )
 # Line in the MIP facts block (context.py) until a MIP is completed: a celebratory report (story) needs a completed
 # MIP, so about a request for one (or for a template or draft of it) the bot says only this short reply. The rest of
@@ -524,6 +532,13 @@ MIP_TOOL_NEXT_REFUSED = (
 MIP_TOOL_NEXT_END_DATE_FUTURE = (
     "Tell the user the message as it is, in the chat's language: it already asks for the day. Ask no "
     'other question and add no date of your own; no chips (quick_reply_chips []). Nothing was saved.'
+)
+# complete_mip on a MIP that already has its completion date: no fixed message, the model writes the reply from the
+# result's title and end_date_text. Claim, close and step updates keep their fixed message.
+MIP_TOOL_NEXT_END_DATE_COMPLETED = (
+    "Nothing was saved: this MIP was saved as completed earlier, so you may say it is completed. In the chat's "
+    f"language, {MIP_COMPLETION_DATE_LOCKED_REPLY}, using this result's title and its end_date_text as the completion "
+    "day. Ask for no date and no other question. No chips (quick_reply_chips [])."
 )
 MIP_TOOL_NEXT_CLAIM_FIRST = (
     'Nothing was saved. If the user said in this chat that the whole MIP is complete, call claim_mip_completion '
