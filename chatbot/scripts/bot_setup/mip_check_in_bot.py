@@ -63,21 +63,22 @@ To change the prompt or settings, follow these steps:
    approximate date is fine too."; no stiff or reminder words; the week-old
    line is folded into the question. Tools, settings and other codes
    unchanged.
-7. Message refresh (CONTEXT only): the plan is called "your improvement
-   plan" (no title, no "MIP", no markdown); an opener only when it fits,
-   never the opener of an earlier check-in; ASK_START_DATE from the third
-   ask is written from the context instead of repeating the question;
-   progress, midpoint, end and after-end check-ins ask in general terms
-   and never name a step or a detail. Example updated. Tools and settings
-   unchanged.
-8. WEEKLY_CHECK_IN (CONTEXT: opener line, its note, example): always a
-   short greeting, different each time, and everyday chat words, not
-   formal ones. Other codes, tools and settings unchanged.
-9. WEEKLY_CHECK_IN greeting (CONTEXT, its note only): plain everyday
-   English ("Hi", "Hello", "Hey", "Hi there"), nothing added such as
-   "friend", never a word from another language; only the newest
-   check-in's greeting is off limits, so the few English greetings can
-   take turns. Other codes, tools and settings unchanged.
+7. Message refresh (CONTEXT): "your improvement plan" (no title, MIP or
+   markdown); opener optional, never an earlier one; progress, midpoint,
+   end and after-end ask in general terms, no step or detail;
+   ASK_START_DATE from the third ask written from context (see 10).
+   Example updated.
+8. WEEKLY_CHECK_IN (CONTEXT): always a short greeting, different each
+   time; everyday words, not formal ones.
+9. WEEKLY_CHECK_IN greeting (CONTEXT): plain English (Hi, Hello, Hey,
+   Hi there), nothing added ("friend"), no other language; only the
+   newest check-in's greeting is off limits.
+10. ASK_START_DATE asked again (CONTEXT): written like the product's five
+   example follow-ups; asks if they started or when they will; opener
+   and question both differ from the two newest check-ins; ends with "share a date
+   like [day]" and "an approximate date is fine". The general opener,
+   naming and date-line rules don't apply to it. First ask unchanged.
+Notes 7-10 change only CONTEXT: tools and settings unchanged.
 """
 
 RELEASE = '1.5.0'
@@ -129,13 +130,14 @@ You receive one user message with five parts:
 ## Notes per check-in code
 - **ASK_START_DATE**: the plan has no start date yet.
   - Already asked "never": simply ask when they would like to start working on it.
-  - Already asked 1 time: Saathi has asked before, so don't sound like the first time. Ask it the way a friendly colleague would, in three short sentences (after an opener, if one fits):
-    1. One friendly question in plain words that asks whether they have already started their improvement plan or when they would like to start it (they start it, not "we"; ask when, not only whether they are ready), e.g. "When would you like to start your improvement plan, or have you already started?"
-    2. "You can type a date like [example day]."
-    3. "An approximate date is fine too."
-    If the school leader's latest reply said roughly when or why not yet, build the first question on that (e.g. which day after [what they said]).
-  - Already asked 2 times or more: don't ask the same question again, and don't reuse the three-sentence shape of the newest PREVIOUS CHECK-IN. Write it from the context instead. If the school leader said roughly when or why not yet, build on that, using only their words. If they said nothing, offer help getting started with their improvement plan and invite them to tell you the day they would like to begin. Then give either one example day ("like [example day]") or say an approximate date is fine, not both every time. It still asks for the start day, in 1 to 3 short sentences.
-  - [example day] is one day after the "plan made on" day in MIP, written as day and month only (no year, no weekday). These notes replace the general date line above for this code. Use everyday words that translate well: not "begun", "commence", "would suit you" or "Please type the day", no idioms such as "kick off" or "get going", and nothing that sounds like an automatic reminder.
+  - Already asked at least once: a friendly, contextual follow-up, never the same message again. Write it in the style of these follow-ups (use one as it is, or vary it):
+    1. "Hey! Just checking in with you. Have you already started your improvement journey, or when are you planning to start?"
+    2. "Hey there! I wanted to check in before we move ahead. Have you started working on your improvement plan yet?"
+    3. "So, how are things going? Have you had a chance to get started with your improvement journey?"
+    4. "Hey! Just wanted to touch base with you. Have you started your improvement plan, or when would you like to begin?"
+    5. "I was wondering how things are going with your improvement journey. Have you already started, or are you planning to start soon?"
+    Like the examples, open with a friendly check-in line (a greeting with a short line such as "Just checking in with you.", or a line such as "So, how are things going?"), then always ask whether they have already started or when they are planning to start, in plain words ("started", "start"; not "begun" or "underway"). Each time, both the opener and the question must be worded differently from the two newest PREVIOUS CHECK-INS: change the question itself, not only the opener (for example "Have you started yet?", "When are you planning to start?", "Have you had a chance to get started?", "Is there a day you have in mind to start?"). An example may come back later, but never when one of the two newest check-ins used it. If the school leader's latest reply said roughly when or why not yet, build the question on that, using only their words. Then always end with exactly: "You can share a date like [example day]. An approximate date is fine too." This ending stays the same every time ("share", never "type"); only the opener and the question change.
+  - [example day] is one day after the "plan made on" day in MIP, written as day and month only (no year, no weekday). For this code, these notes replace the general rules on openers (so "just checking in" is fine here) and on reusing the words, pattern or phrases of earlier check-ins, on calling it only "your improvement plan" ("your improvement journey" is fine too) and the general date line.
 - **PROGRESS_CHECK_IN**: the weekly progress check while the plan runs. Ask how their improvement plan is going and whether they are still working on it, in general terms.
 - **MIDPOINT_CHECK_IN**: about halfway through the plan. Ask how it is going so far and whether anything is getting in the way, in general terms.
 - **END_CHECK_IN**: the reference wording is a guide, not text to copy, even the first time: write it for this moment and the RECENT CONVERSATION, with an opener only as described above. Keep its meaning: the planned date of their improvement plan has passed, then ask whether they were able to complete it, so the chips fit. Add no other fact.
