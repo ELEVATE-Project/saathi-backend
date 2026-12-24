@@ -124,8 +124,9 @@ MIP_MSG_END_DATE_INVALID = "Sorry, I couldn't understand the date in your reply.
 # they told Saathi on their own, the second when they said it in reply to a check-in (picked in mip/tools.py).
 MIP_MSG_END_DATE_FUTURE = ("Since you've already finished your improvement plan, the completion date needs to be today "
                            "or an earlier date. Which day did you finish?")
-MIP_MSG_END_DATE_FUTURE_AFTER_CHECK_IN = ("You said you've already completed it, so the day you finished would be today "
-                                          "or any day before today, not a future date. Which day did you finish it?")
+MIP_MSG_END_DATE_FUTURE_AFTER_CHECK_IN = ("No worries! The date you shared is after today. Since you've already completed "
+                                          "your improvement plan, the day you finished would be today or a day before "
+                                          "today. Which day did you finish it? An approximate date is fine too.")
 MIP_MSG_END_DATE_BEFORE_START = 'It looks like that date is before {start_date}, the day your improvement plan started.'
 MIP_MSG_END_DATE_BEFORE_CREATION = 'It looks like that date is before {created_on}, the day your improvement plan was made.'
 MIP_MSG_CLOSE_ALREADY_CLOSED = 'Your improvement plan is already marked as not completed.'
