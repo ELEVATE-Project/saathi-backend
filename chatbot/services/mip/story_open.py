@@ -1,9 +1,9 @@
 """
 Opening the celebratory report of a MIP: POST /api/mip/<id>/story/open/ (chatbot/views/mip_views.py).
 
-open_story(mip_id, profile, token) makes the user's Mitra session the first time and reuses it after that,
-then returns a fresh Mitra login URL for it. The URL is built at every tap and never stored, because it
-carries the user's own login token (sso); that is why the chat link keeps working for weeks.
+open_story(mip_id, profile, token, refresh_token) makes the user's Mitra session the first time and reuses it after
+that, then returns a fresh Mitra login URL (/sso-mitra) for it. The URL is built at every tap and never stored, because
+it carries the user's own login tokens (accToken, refToken); that is why the chat link keeps working for weeks.
 
 How it behaves:
 - Only the MIP's owner (is_session_owner on its chat, checked before the lock and again under it), only a
@@ -22,7 +22,10 @@ How it behaves:
   and the next check-in is worked out after that save.
 - The summary call's usage is counted after the transaction: counting locks the chat row, which must not
   stay locked through the PUT.
-- Never logged: the token and the URL.
+- The refresh token comes from the caller (the X-refresh-token header) and is only put in the URL. A missing one
+  doesn't stop the report: the URL then has an empty refToken and Mitra sends the user back if it can't log them in.
+- preferred_language in the URL is the language stored on the story (what create-session was sent), so the two match.
+- Never logged: the tokens and the URL.
 """
 import logging
 import time
@@ -61,8 +64,9 @@ class StoryOpenResult(NamedTuple):
     code: str | None = None   # a MIP_STORY_OPEN_* error code when there is no url
 
 
-def open_story(mip_id, profile, token):
-    """The Mitra URL for `profile`'s report on MIP `mip_id`, or an error code. `token` is the caller's login token."""
+def open_story(mip_id, profile, token, refresh_token=None):
+    """The Mitra URL for `profile`'s report on MIP `mip_id`, or an error code. `token` is the caller's login token,
+    `refresh_token` their refresh token (None or empty is allowed)."""
     started = time.monotonic()
     # Ownership is checked before the lock, so a caller can't make the owner's tap wait.
     mip = Mip.objects.select_related('chat_session').filter(pk=mip_id).first()
@@ -72,7 +76,7 @@ def open_story(mip_id, profile, token):
     usage = []
     try:
         with transaction.atomic():
-            session, outcome = _open_locked(mip_id, profile, token, usage)
+            session, language, outcome = _open_locked(mip_id, profile, token, usage)
     except MitraError as error:
         # Raised inside the atomic block, so everything was rolled back.
         logger.warning('[mip] MIP %s: report not opened, nothing saved (%s, Mitra status %s)',
@@ -84,26 +88,29 @@ def open_story(mip_id, profile, token):
 
     if session is None:
         return StoryOpenResult(code=outcome)
-    url = build_redirect_url(token, session)
+    if not refresh_token:
+        logger.info('[mip] MIP %s: report opened without a refresh token (refToken is empty)', mip_id)
+    url = build_redirect_url(token, session, language, refresh_token)
     logger.info('[mip] MIP %s: report opened, session %s %s in %dms',
                 mip_id, session, outcome, (time.monotonic() - started) * 1000)
     return StoryOpenResult(url=url)
 
 
 def _open_locked(mip_id, profile, token, usage):
-    """(Mitra session id, 'created' / 'reused' / 'reopened'), or (None, error code). Runs in the transaction."""
+    """(Mitra session id, its language, 'created' / 'reused' / 'reopened'), or (None, None, error code). Runs in the
+    transaction."""
     mip = locked_mip(mip_id)
     # Checked again on the locked row: cheap, and safe even if a MIP or chat ever changes owner.
     if not is_session_owner(mip.chat_session, profile):
-        return None, _refused(MIP_STORY_OPEN_NOT_FOUND, mip_id, "not the caller's once locked").code
+        return None, None, _refused(MIP_STORY_OPEN_NOT_FOUND, mip_id, "not the caller's once locked").code
     if mip.status != MipStatus.COMPLETED:
-        return None, _refused(MIP_STORY_OPEN_NOT_COMPLETED, mip_id, f'MIP is {mip.status}').code
+        return None, None, _refused(MIP_STORY_OPEN_NOT_COMPLETED, mip_id, f'MIP is {mip.status}').code
     provider = get_story_provider(mip.chat_session.company_bot)
     if provider is None:
-        return None, _refused(MIP_STORY_OPEN_NOT_AVAILABLE, mip_id, 'the report is off for the company').code
+        return None, None, _refused(MIP_STORY_OPEN_NOT_AVAILABLE, mip_id, 'the report is off for the company').code
     story = _story(mip)
     if story is not None and not story.external_session_id and story.status == MipStoryStatus.GENERATED:
-        return None, _refused(MIP_STORY_OPEN_NOT_AVAILABLE, mip_id, 'generated report has no session').code
+        return None, None, _refused(MIP_STORY_OPEN_NOT_AVAILABLE, mip_id, 'generated report has no session').code
 
     # Before any write, summary or PUT, so missing config costs nothing and changes nothing.
     if not settings.SAATHI_FE_BASE_URL:
@@ -111,8 +118,10 @@ def _open_locked(mip_id, profile, token, usage):
     require_configured(token)
 
     if story is not None and story.external_session_id:
-        return story.external_session_id, _reopen(mip, story)
-    return _create(mip, story, provider, token, usage), 'created'
+        # The stored language is what the session was made with; a row without one falls back to the chat's.
+        return story.external_session_id, story.language or story_language(mip), _reopen(mip, story)
+    session, language = _create(mip, story, provider, token, usage)
+    return session, language, 'created'
 
 
 def _story(mip):
@@ -136,7 +145,7 @@ def _reopen(mip, story):
 
 
 def _create(mip, story, provider, token, usage):
-    """Build the context, PUT it to Mitra and save the story; returns the new session id."""
+    """Build the context, PUT it to Mitra and save the story; returns the new session id and its language."""
     return_url = f'{settings.SAATHI_FE_BASE_URL}/common-chat/{mip.chat_session.session}'
     language = story_language(mip)
     context = build_story_context(mip, usage_responses=usage)
@@ -159,7 +168,7 @@ def _create(mip, story, provider, token, usage):
         logger.error('[mip] MIP %s: saving Mitra session %s failed; orphan session on Mitra', mip.pk, session)
         raise
     _reschedule(mip)
-    return session
+    return session, language
 
 
 def story_language(mip):

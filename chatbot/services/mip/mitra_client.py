@@ -7,12 +7,13 @@ Every Mitra call goes through this module:
   module never retries; the caller decides.
 - get_session(token, session, timeout=None, mip_id=None): GET the session API for the session's progress, returns Mitra's JSON as is
   (the caller maps it). `timeout` (seconds) replaces MITRA_TIMEOUT_SECONDS for this call, e.g. a shorter one on chat open.
-- build_redirect_url(token, session): the Mitra login URL that opens that session for the user.
+- build_redirect_url(token, session, language, refresh_token=None): the Mitra login URL (/sso-mitra) that opens that session
+  for the user.
 - require_configured(token): raises MitraNotConfigured unless all three calls above could be made.
 
-`token` is the user's own login token: it goes to Mitra as the x-auth-token header and as the
-sso query parameter. It is never logged, and neither is the redirect URL that carries it. Hosts, paths,
-flow route and timeout come from the MITRA_* settings.
+`token` is the user's own login token: it goes to Mitra as the x-auth-token header and, in the redirect URL, as the
+accToken query parameter next to the refresh token (refToken). Neither is ever logged, and neither is the redirect URL
+that carries them. Hosts, paths, flow route and timeout come from the MITRA_* settings.
 
 Each call that reaches Mitra writes one log line: `[mitra] <operation> mip=<id> session=<id> status=<code> ms=<n> ok`
 (INFO) or `... failed <MitraError class> (<Mitra's message>)` (WARNING). `mip_id` is only for that line. Failures are
@@ -39,9 +40,11 @@ logger = logging.getLogger(LOGGER_NAME)
 
 # Names fixed by Mitra's contract; a change here changes how the token and session are handed over.
 TOKEN_HEADER = 'x-auth-token'
-SSO_PARAM = 'sso'
-FLOW_ROUTE_PARAM = 'flow_route'
-SESSION_PARAM = 'session'
+FLOW_PARAM = 'flow'
+ACCESS_TOKEN_PARAM = 'accToken'
+REFRESH_TOKEN_PARAM = 'refToken'
+LANGUAGE_PARAM = 'preferred_language'
+SESSION_PARAM = 'sessionId'
 DEFAULT_LANGUAGE = 'en'
 
 _MAX_DETAIL_LENGTH = 200
@@ -129,12 +132,16 @@ def get_session(token, session, timeout=None, mip_id=None):
     return data
 
 
-def build_redirect_url(token, session):
-    """The Mitra login URL for this session. It holds the user's token: never log or store it."""
+def build_redirect_url(token, session, language, refresh_token=None):
+    """The Mitra login URL for this session. It holds the user's tokens: never log or store it. A missing
+    refresh token leaves refToken empty (Mitra sends the user back if it can't log them in without it)."""
     _require(token, 'MITRA_FE_BASE_URL', 'MITRA_FLOW_ROUTE')
     if not session:
         raise ValueError('session is required')
-    query = urlencode({SSO_PARAM: token, FLOW_ROUTE_PARAM: settings.MITRA_FLOW_ROUTE, SESSION_PARAM: session})
+    query = urlencode({
+        FLOW_PARAM: settings.MITRA_FLOW_ROUTE, ACCESS_TOKEN_PARAM: token, REFRESH_TOKEN_PARAM: refresh_token or '',
+        LANGUAGE_PARAM: language or DEFAULT_LANGUAGE, SESSION_PARAM: session,
+    })
     return f'{settings.MITRA_FE_BASE_URL.rstrip("/")}/{settings.MITRA_FE_LOGIN_PATH.strip("/")}?{query}'
 
 

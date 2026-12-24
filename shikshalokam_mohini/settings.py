@@ -374,10 +374,9 @@ MITRA_FE_BASE_URL = (os.getenv('MITRA_FE_BASE_URL') or '').strip()
 MITRA_FLOW_ROUTE = (os.getenv('MITRA_FLOW_ROUTE') or '').strip()
 # Sent as `reference_from` in the create-session call: the value Mitra gave Saathi (e.g. SAATHI).
 MITRA_REFERENCE_FROM = (os.getenv('MITRA_REFERENCE_FROM') or '').strip()
-# Create-session POST (Mitra moved it to create-chat-session on 2026-12-22) and the session GET (`<path><session>/`).
 MITRA_CREATE_SESSION_API_PATH = (os.getenv('MITRA_CREATE_SESSION_API_PATH') or '').strip() or '/api/external/create-chat-session/'
 MITRA_SESSION_API_PATH = (os.getenv('MITRA_SESSION_API_PATH') or '').strip() or '/api/external/chat-session/'
-MITRA_FE_LOGIN_PATH = (os.getenv('MITRA_FE_LOGIN_PATH') or '').strip() or '/login'
+MITRA_FE_LOGIN_PATH = (os.getenv('MITRA_FE_LOGIN_PATH') or '').strip() or '/sso-mitra'
 try:
     MITRA_TIMEOUT_SECONDS = float((os.getenv('MITRA_TIMEOUT_SECONDS') or '').strip() or 10)
 except ValueError:

@@ -11,8 +11,9 @@ from chatbot.services.mip.story_open import StoryOpenResult, open_story
 class MipStoryOpenView(APIView):
     """
     POST /api/mip/<pk>/story/open/: the Mitra URL for the caller's report on this MIP, as {"url"}, or
-    {"code", "error"} with 404 / 409 / 503 (constants.MIP_STORY_OPEN_ERRORS). No body is read. The URL holds
-    the caller's login token, so the response is never cached and the page sends no referrer.
+    {"code", "error"} with 404 / 409 / 503 (constants.MIP_STORY_OPEN_ERRORS). No body is read. The caller's refresh
+    token is read from the X-refresh-token header (optional; without it the URL has an empty refToken). The URL holds
+    both login tokens, so the response is never cached and the page sends no referrer.
     """
     authentication_classes = [VerifiedTokenAuthentication]
     permission_classes = [IsVerifiedCaller]
@@ -22,7 +23,8 @@ class MipStoryOpenView(APIView):
         if profile is None:
             result = StoryOpenResult(code=MIP_STORY_OPEN_NOT_FOUND)
         else:
-            result = open_story(pk, profile, request.auth)
+            refresh_token = (request.headers.get('X-refresh-token') or '').strip() or None
+            result = open_story(pk, profile, request.auth, refresh_token)
         if result.url:
             response = Response({'url': result.url})
         else:

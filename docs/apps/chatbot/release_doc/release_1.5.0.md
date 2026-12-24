@@ -108,11 +108,14 @@
   `{session, tag}` (was `{session, show}`), and the replies that save a start date, complete
   a MIP or close it carry it too, so the open page updates the tag live.
   The frontend reads both.
-- **Open the celebratory report**: `POST /api/mip/<mip_id>/story/open/` (header `X-auth-token`, no
-  body; `chatbot/services/mip/story_open.py`). Called when the user taps the Mitra link in chat. It makes
+- **Open the celebratory report**: `POST /api/mip/<mip_id>/story/open/` (headers `X-auth-token` and
+  `X-refresh-token`, no body; `chatbot/services/mip/story_open.py`). Called when the user taps the Mitra link in chat. It makes
   the user's Mitra session the first time (summary bot, then Mitra's POST) and reuses it after that, and
-  answers `200 {"url"}`: a fresh Mitra login URL that holds the user's login token, so it is never stored or
-  logged. Errors are `{"code", "error"}`: 404 `MIP_NOT_FOUND` (no such MIP, or not the caller's), 409
+  answers `200 {"url"}`: a fresh Mitra login URL
+  `<MITRA_FE_BASE_URL>/sso-mitra?flow=<MITRA_FLOW_ROUTE>&accToken=&refToken=&preferred_language=&sessionId=`
+  that holds the user's login tokens, so it is never stored or logged. `refToken` comes from the
+  `X-refresh-token` header; without it the URL is still built, with `refToken` empty. `preferred_language` is the
+  language stored with the Mitra session. Errors are `{"code", "error"}`: 404 `MIP_NOT_FOUND` (no such MIP, or not the caller's), 409
   `MIP_NOT_COMPLETED`, 409 `STORY_NOT_AVAILABLE` (report switched off for the company, or a generated report
   with no Mitra session to reopen), 503
   `MITRA_UNAVAILABLE` (Mitra failed, timed out or isn't configured; nothing is saved, the user can retry).
@@ -303,11 +306,12 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     Mitra team; they are not kept in this repo. Add them to the backend's environment config.
     - `MITRA_API_BASE_URL`: Mitra API host.
     - `MITRA_FE_BASE_URL`: Mitra web app host (where the user is sent).
-    - `MITRA_FLOW_ROUTE`: the Mitra flow that writes the report.
+    - `MITRA_FLOW_ROUTE`: the Mitra flow that writes the report; also sent as `flow` in the report link.
     - `MITRA_REFERENCE_FROM`: the `reference_from` value Mitra gave Saathi; sent when a session is created.
     - `MITRA_CREATE_SESSION_API_PATH`: optional; empty means `/api/external/create-chat-session/` (the POST that creates a session).
     - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/` (the GET `<path><session>/` that reads a session).
-    - `MITRA_FE_LOGIN_PATH`: optional; empty means `/login`.
+    - `MITRA_FE_LOGIN_PATH`: optional; empty means `/sso-mitra`. An older value such as `/login` must be removed or
+      changed: the link no longer carries `sso=` and Mitra's new page is `/sso-mitra`.
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
       1 to 300 means 10. Keep it at 20 or less: the user waits for the summary and the PUT in one
       request, and proxies in front of the backend often cut a request at 60 s.
