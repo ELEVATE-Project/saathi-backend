@@ -293,16 +293,22 @@ MIP_CONTEXT_START_DATE_QUESTION_LINE = (
 # The completion date of a completed MIP can't change. What the reply says when the user asks to change it: written
 # by the model from the MIP's real title and completion day (MIP block line below and complete_mip's result).
 MIP_COMPLETION_DATE_LOCKED_REPLY = (
-    "tell them in your own plain words, warmly and briefly, that their improvement plan was already completed on "
-    "[completion day] (written out, not bold), so that date can no longer be changed, and that their progress and "
-    "effort are safely recorded"
+    "reply in the style of this example, worded for what they asked, in plain everyday words (never \"locked\" or "
+    "\"record\"): \"I understand you'd like to make a change. Since you've already completed your improvement plan on "
+    "[completion day], the date can no longer be changed. Your progress is saved here. If you have any questions "
+    "about your plan, I'm happy to help!\" ([completion day] written out, not bold)"
 )
 # Line in the MIP facts block (context.py) once a MIP has its end date: nothing in it can be changed. A request to
 # change it is refused kindly, without offering a new plan here (one MIP per chat; a new one needs a new chat).
 MIP_CONTEXT_COMPLETED_DATES_LINE = (
     '- it is completed, so nothing in it can be changed: not its goal, objective, action steps, success indicators, '
-    'start date or completion date. If the user asks to change any of it, say so kindly and briefly, and that they '
-    f'can still ask anything about it. If they ask to change the completion date, {MIP_COMPLETION_DATE_LOCKED_REPLY} '
+    'start date or completion date. If the user asks to change any of it, reply in the style of this example, worded '
+    'for what they asked, in plain everyday words (never "locked" or "record"): "I understand you\'d like to make a '
+    'change. Since you\'ve already completed your improvement plan, the details can no longer be changed. Your plan '
+    'will remain saved here with the start date of [start day] and the completion date of [completion day]. If you '
+    'have any questions about your plan, I\'m here to help!" ([start day] and [completion day]: the start date and '
+    'the "completed on" day above, written out, not bold). '
+    f'If they ask to change the completion date, {MIP_COMPLETION_DATE_LOCKED_REPLY} '
     '([completion day]: the "completed on" day above). Never offer to start a new or fresh plan: this chat holds one '
     'MIP. Only when the user asks for a new challenge or plan, follow the next line'
 )
@@ -475,7 +481,8 @@ MIP_TOOL_NEXT_START_DATE_BEFORE_CREATION_FIRST = (
 )
 MIP_TOOL_NEXT_START_DATE_VAGUE_FIRST_TIME = (
     'Nothing was saved and nothing was counted. No start date is saved yet, so start_date_vague is not used here: '
-    'follow the start date rules for a first start date in the prompt.'
+    'follow the start date rules for a first start date in the prompt (for a period such as "next week", the "A '
+    'period with no single day" rule: ask warmly which day they have in mind; never propose a day).'
 )
 MIP_TOOL_NEXT_START_DATE_GUESS_FIRST_TIME = (
     'Nothing was saved. No start date is saved yet, so start_date_guessed is not used here: ask the user yourself, '
