@@ -8,7 +8,7 @@ from chatbot.celery_tasks.handle_message import (
 )
 from chatbot.constants.constants import (
     CHIPS_FOLLOW_UP_INSTRUCTION, DOWNLOAD_FILE_TOOL_NAME, EXTRA_CONTENT_KEY, FINISH_REASON_STOP,
-    MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
+    LLM_UNEXPECTED_SCRIPT_PATTERN, MAX_PARALLEL_KB_CALLS, MIP_ACTION_KEY,
     MIP_ACTION_NEW_CHAT, MIP_ACTION_TYPE_KEY, MIP_NEW_CHAT_CHIP_MARKER, MIP_NEW_PLAN_CHIP_MARKERS,
     MIP_NEW_PLAN_OFFER_CUE_PATTERNS, MIP_NEW_PLAN_OFFER_KEEP_MARKER, MIP_NEW_PLAN_OFFER_PATTERNS,
     MIP_NEW_PLAN_THIS_MIP_PATTERN, MIP_NEW_PLAN_TITLE_PLACEHOLDER, MIP_ON_LIMIT_KEY,
@@ -42,6 +42,9 @@ REFUSAL_FINISH_REASONS = ('content_filter', 'refusal')
 
 # Wrapper tags inside untrusted retrieved text (any case); see _wrap_retrieved_content.
 _WRAPPER_TAG = re.compile(RETRIEVED_CONTENT_TAG_PATTERN, re.IGNORECASE)
+
+# CJK letters, a sampling slip in a reply when the request never had them; see _unexpected_script_letters.
+_UNEXPECTED_SCRIPT = re.compile(LLM_UNEXPECTED_SCRIPT_PATTERN)
 
 # New-challenge offers in a chat that has a MIP (see _without_new_plan_chip / _without_new_plan_offer).
 _NEW_PLAN_OFFERS = tuple(re.compile(p) for p in MIP_NEW_PLAN_OFFER_PATTERNS)
@@ -1046,16 +1049,47 @@ class BaseResponseHandler(ABC):
             parts.append(f"Source: {header}\n{c.get('text', '')}".rstrip())
         return '\n'.join(parts)
 
+    @staticmethod
+    def _unexpected_script_letters(message, gateway_messages):
+        """The CJK letters the model wrote in this response that appear nowhere in the request, as one sorted string
+        ('' when none). Read: the reply text and each tool call's arguments, decoded from JSON (so chips and escaped
+        letters count). Not read: thinking, web results, citations."""
+        import json
+
+        def as_text(value):
+            return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+
+        written = [as_text(message.get('content') or '')]
+        for call in message.get('tool_calls') or []:
+            arguments = (call.get('function') or {}).get('arguments') or ''
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except ValueError:
+                    pass
+            written.append(as_text(arguments))
+        letters = set(_UNEXPECTED_SCRIPT.findall(''.join(written)))
+        if letters:
+            letters -= set(_UNEXPECTED_SCRIPT.findall(as_text(gateway_messages)))
+        return ''.join(sorted(letters))
+
     def _call_gateway_non_stream(
         self, gateway_messages, company_bot, session_id, profile_id, tools, tool_choice,
         retrieved_chunks=None, append_to_last=False, use_web_search=False, turn_usage=None,
-        request_ids=None, metadata=None,
+        request_ids=None, metadata=None, _repeat_request=None,
     ):
-        """Single non-streaming LLM call, returns (response, extra, finish_reason)."""
+        """Single non-streaming LLM call, returns (response, extra, finish_reason).
+
+        `_repeat_request` (params, tools, searches allowed) is set only on the one repeat of a reply with unexpected
+        CJK letters (_unexpected_script_letters): that call sends the first call's request again, as it was.
+        """
         import json
         try:
-            params = build_gateway_params(company_bot)
-            tools, searches_allowed = self._with_web_search_tool(company_bot, params, tools, use_web_search, turn_usage)
+            if _repeat_request is None:
+                params = build_gateway_params(company_bot)
+                tools, searches_allowed = self._with_web_search_tool(company_bot, params, tools, use_web_search, turn_usage)
+            else:
+                params, tools, searches_allowed = _repeat_request
             web_offered = bool(searches_allowed) or (use_web_search and 'web_search_options' in params)
             print(f'[non_stream] use_web_search={use_web_search} bot.enable_web_search={getattr(company_bot, "enable_web_search", "N/A")} web_search_in_params={"web_search_options" in params}')
             effective_provider, effective_model = get_effective_provider_model(company_bot)
@@ -1079,6 +1113,27 @@ class BaseResponseHandler(ABC):
             message = choice.get('message', {})
             finish_reason = choice.get('finish_reason')
             self._log_if_truncated(finish_reason, session_id)
+            # A reply with CJK letters the request never had: the same request is sent once more, before this reply
+            # counts any web searches, so the rest of the turn runs as if it never came. Its cost and id are kept.
+            # A refusal is never sent again (T31).
+            unexpected = '' if finish_reason in REFUSAL_FINISH_REASONS \
+                else self._unexpected_script_letters(message, gateway_messages)
+            if unexpected and _repeat_request is None:
+                logger.warning(f'[gateway] reply has CJK letters the request never had ({unexpected}): asking the '
+                               f'model again once request={data.get("id")} session={session_id}')
+                repeat = self._call_gateway_non_stream(
+                    gateway_messages, company_bot, session_id, profile_id, tools, tool_choice,
+                    retrieved_chunks=retrieved_chunks, append_to_last=append_to_last, use_web_search=use_web_search,
+                    turn_usage=turn_usage, request_ids=request_ids, metadata=metadata,
+                    _repeat_request=(params, tools, searches_allowed),
+                )
+                if repeat[0] is not None:
+                    return repeat
+                logger.warning(f'[gateway] the repeat call failed: the first reply is kept as it is '
+                               f'session={session_id}')
+            elif unexpected:
+                logger.warning(f'[gateway] repeated reply still has CJK letters the request never had ({unexpected}): '
+                               f'kept as it is request={data.get("id")} session={session_id}')
             self._count_web_searches(
                 turn_usage, searches_allowed, data.get('usage'), message.get('citations'),
                 (message.get('provider_specific_fields') or {}).get('web_search_results'),

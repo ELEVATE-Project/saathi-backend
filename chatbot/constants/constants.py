@@ -95,6 +95,13 @@ CHIPS_FOLLOW_UP_INSTRUCTION = (
     'Do not write any more text and do not call any other tool.'
 )
 
+# ── Unexpected script in a reply (base_response_handler) ──────────────────────
+# CJK letters (Han, Hiragana, Katakana, Hangul). The model writes in English (other chat languages are translated
+# afterwards), so such a letter in its reply that the request never had is a sampling slip, e.g. "describe the方法"
+# for "method". The non-stream call is then made once more; nothing is removed from a reply.
+LLM_UNEXPECTED_SCRIPT_PATTERN = (r'[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af'
+                                 r'\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003134f]')
+
 # ── Web search tool (base_response_handler) ─────────────────────────────────
 # The gateway runs web search as a server tool; the backend never executes it. These are the names the model
 # sees for it: Anthropic's own tool, and OpenRouter's openrouter:web_search with a non-native engine (e.g. exa).
