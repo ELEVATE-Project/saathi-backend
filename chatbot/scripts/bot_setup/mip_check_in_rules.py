@@ -105,6 +105,11 @@ an existing row inactive (never deletes it) and never creates one.
     and priority unchanged.
 11. PROGRESS_CHECK_IN inactive (is_active only): no weekly progress
     check-in. The midpoint, end and after-end check-ins are unchanged.
+12. Message refresh (message_template only): the MIP is called "your
+    improvement plan" (no title, no "MIP"); short openers where they fit;
+    END has the user's wording ("Hey! ... since the planned date has
+    passed ..."); ASK_START_DATE has no opener. Chips, schedule, priority,
+    day_offsets and is_active unchanged.
 """
 
 FLOW_ROUTE = 'saathi'
@@ -137,50 +142,50 @@ RULES = [
     _rule(
         'ASK_START_DATE', 'Start date question and daily reminder', 'MIP_CREATED', 'EVERY_N_DAYS',
         every_n_days=1, max_asks=None, priority=10,
-        message_template='When would you like to start working on your **{title}** MIP?',
+        message_template='When would you like to start working on your improvement plan?',
     ),
     _rule(
         'PROGRESS_CHECK_IN', 'Progress check-in', 'START_DATE_SET', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=25,
-        message_template='How is your MIP on **{title}** going? Are you still working on it?',
+        message_template='How is your improvement plan going? Are you still working on it?',
         quick_reply_chips=_PROGRESS_CHIPS, is_active=False,
     ),
     _rule(
         'MIDPOINT_CHECK_IN', 'Midpoint check-in', 'START_DATE_SET', 'PERCENT_OF_TIMELINE',
         percent_of_timeline=50, max_asks=1, priority=20,
-        message_template="You're around the middle of your MIP on **{title}**. How is it going so far? "
+        message_template="Hello! You're around the middle of your improvement plan. How is it going so far? "
                          'Is anything getting in the way?',
         quick_reply_chips=['Going well', "I'm facing challenges", "I've completed it"],
     ),
     _rule(
         'END_CHECK_IN', 'End date check-in', 'START_DATE_SET', 'PERCENT_OF_TIMELINE',
         percent_of_timeline=100, max_asks=1, priority=19,
-        message_template='Your **{title}** MIP has reached its planned end. Have you completed it?',
+        message_template=('Hey! I wanted to check in with you since the planned date has passed. Were you able to '
+                          'complete your improvement plan?'),
         quick_reply_chips=["Yes, I've completed it", 'Not yet'],
     ),
     _rule(
         'WEEKLY_CHECK_IN', 'Completion follow-up', 'TIMELINE_ENDED', 'EVERY_N_DAYS',
         every_n_days=3, max_asks=None, priority=20,
-        message_template='How is your **{title}** MIP going? Are you still working on it?',
+        message_template='Hi there! How is your improvement plan going? Are you still working on it?',
         quick_reply_chips=_PROGRESS_CHIPS,
     ),
     _rule(
         'ASK_END_DATE', 'Completion date', 'COMPLETION_CLAIMED', 'EVERY_N_DAYS',
         every_n_days=1, max_asks=None, priority=30,
-        message_template='You mentioned you completed your MIP on **{title}**. On which date did you complete it? '
-                         'An approximate date is fine.',
+        message_template='Well done! On which date did you complete your improvement plan? An approximate date is fine.',
     ),
     _rule(
         'REPORT_REMINDER', 'Report follow-up', 'MIP_COMPLETED', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=40,
-        message_template="You've completed your MIP on **{title}**! Would you like to create a "
-                         'celebratory report of your MIP journey?',
+        message_template='Congratulations on completing your improvement plan! Would you like to create a '
+                         'celebratory report of your journey?',
         quick_reply_chips=['Share now', 'Later'],
     ),
     _rule(
         'REPORT_CONTINUE', 'Report follow-up (left midway)', 'STORY_LEFT', 'EVERY_N_DAYS',
         every_n_days=7, max_asks=None, priority=40,
-        message_template='You started creating your celebratory report for your MIP on **{title}**. '
+        message_template='You started creating your celebratory report for your improvement plan. '
                          'Would you like to continue?',
         quick_reply_chips=['Continue', 'Later'],
     ),
