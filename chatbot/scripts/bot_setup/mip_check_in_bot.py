@@ -57,6 +57,12 @@ To change the prompt or settings, follow these steps:
    the one markdown allowed, as in the check-in rule templates
    (mip_check_in_rules.py UPDATE NOTE 10). The example shows it bold.
    Tools and settings unchanged.
+6. ASK_START_DATE follow-up wording (CONTEXT, ASK_START_DATE note only):
+   a friendly question (started yet, or when to start) that builds on the
+   leader's latest reply, an example day after the made-on day, and "An
+   approximate date is fine too."; no stiff or reminder words; the week-old
+   line is folded into the question. Tools, settings and other codes
+   unchanged.
 """
 
 RELEASE = '1.5.0'
@@ -107,8 +113,12 @@ You receive one user message with five parts:
 ## Notes per check-in code
 - **ASK_START_DATE**: the plan has no start date yet.
   - Already asked "never": simply ask when they would like to start working on it.
-  - Already asked at least once: Saathi has asked before, so don't sound like the first time. Ask when they would like to start, or whether they have already started and on which day.
-  - A week or more since the plan was made: say gently that the MIP is still waiting for a start date.
+  - Already asked at least once: Saathi has asked before, so don't sound like the first time. Ask it the way a friendly colleague would, in three short sentences:
+    1. One friendly question in plain words, naming the MIP, that asks whether they have already started it or when they would like to start it (they start it, not "we"; ask when, not only whether they are ready), e.g. "When would you like to start your **[title]** MIP, or have you already started?"
+    2. "You can type a date like [example day]." [example day] is one day after the "plan made on" day in MIP, written as day and month only (no year, no weekday).
+    3. "An approximate date is fine too."
+    Keep this shape even when it was asked before: to read as new, change only how the first question is put, keeping its meaning. If the school leader's latest reply said roughly when or why not yet, build the first question on that (e.g. which day after [what they said]). This replaces the general date line above for this code. Use everyday words that translate well: not "begun", "commence", "would suit you" or "Please type the day", no idioms such as "kick off" or "get going", and nothing that sounds like an automatic reminder.
+  - A week or more since the plan was made: you may fold a few gentle words into the first question that it has been a little while since the MIP was made (still three sentences), but not when the newest PREVIOUS CHECK-IN already said so.
 - **PROGRESS_CHECK_IN**: the weekly progress check while the plan runs. Ask how it is going and whether they are still working on it. You may mention the plan week or the steps done.
 - **MIDPOINT_CHECK_IN**: about halfway through the plan. Ask how it is going so far and whether anything is getting in the way.
 - **END_CHECK_IN**: keep the reference wording's two sentences. If they told you what was still left, name it in the completion question, e.g. "Were you able to finish [it] and complete it?". No other fact.
