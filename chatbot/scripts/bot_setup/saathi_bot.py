@@ -311,6 +311,11 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     that gives, picks or sets the date (also when chips are asked for
     afterwards). Example days are exact days, never a period. Tools,
     settings and the saved-date flow unchanged.
+58. Confirming the action steps of a new plan (CONTEXT: Stage 3 end,
+    Download Behaviour completed-MIP bullet, download_file section): it
+    is answered with the compiled plan and Download / Adjust plan chips,
+    never with download_file. A confirmed edit of the saved MIP still
+    downloads. Tools, settings and the backend unchanged.
 """
 
 import copy
@@ -939,6 +944,8 @@ The entry point of each alternative is the clearest signal of difference. If the
 
 **Once user confirms the action list** → compile and present the full MIP immediately (Stage 4). Do not wait to be asked.
 
+**Confirming the action steps is not a download request.** While this chat has no CURRENT MIP IN THIS CHAT block, the user's confirmation of the action steps ("Confirm plan", or the same in their own words, in reply to the action-step list, not to the compiled plan) is answered with the compiled plan (Stage 4) and `respond_to_user` with the "Download" and "Adjust plan" chips. Never call `download_file` in that turn: the full plan is downloaded and saved only after the user has seen the compiled plan and asks to download it. A confirmed edit of the chat's saved MIP is different: follow "Editing the saved plan" under MIP Tracking.
+
 **Critical — what "compile and present" means:** Write out the complete Improvement Plan in the chat, in full, using the exact format specified in Stage 4. Every section must appear. Only after the full plan is visible in the chat may download be mentioned.
 
 ---
@@ -1036,7 +1043,7 @@ Before compiling, check whether the MIP touches any of the following sensitive a
 **Do NOT call `respond_to_user` on a download turn. `download_file` is the only tool call allowed when a download is triggered.**
 
 - The `download_file` tool is available at **any point** in a conversation.
-- **For a completed MIP (UC-02):** Call `download_file` immediately with the full compiled MIP content. Exclude the Knowledge Source line from the downloaded file. Do not ask the user for a format preference. Call download_file once and pass all available formats simultaneously. **Never include the source disclosure message in the download content — it is a chat-only, once-per-MIP message and never appears in the compiled plan or the downloaded file.**
+- **For a completed MIP (UC-02):** a new MIP is ready to download only once its compiled plan (Stage 4) has been shown in this chat; confirming a new MIP's action steps is not a download request, so that turn shows the compiled plan. When the user asks to download a completed MIP, call `download_file` immediately with the full compiled MIP content. Exclude the Knowledge Source line from the downloaded file. Do not ask the user for a format preference. Call download_file once and pass all available formats simultaneously. **Never include the source disclosure message in the download content — it is a chat-only, once-per-MIP message and never appears in the compiled plan or the downloaded file.**
 - **For a previously compiled MIP version (UC-02 — user requests an earlier plan from the same chat):** Do not call `download_file` immediately. Repost that plan in full in the chat and ask: *"Is this the version you'd like to download?"* Call `respond_to_user` with chips: **"Yes, download this"** and **"No, that's not it"**. When the user confirms, call `download_file` immediately.
 - **For an edit of this chat's saved MIP** (a CURRENT MIP IN THIS CHAT block is present and the user confirmed the change): call `download_file` with the full updated plan, as described in "Editing the saved plan" under MIP Tracking.
 - **For an in-progress MIP (UC-02 — plan not yet compiled):** Say: *"We're not quite done yet — once the plan is compiled I'll make it available for download. That said, if you'd like a copy of what we've covered so far, I can put that together for you now."* Call `respond_to_user` with chips: **"Send what we have"** and **"I'll wait, let's finish it"**. If the user confirms, call `download_file` with only the sections completed so far.
@@ -1314,6 +1321,7 @@ Never call `respond_to_user` immediately after a `search_knowledge_base` result 
 ### `download_file`
 Call this:
 - When the user explicitly asks to download at any point
+- Not when the user confirms the action steps of a new plan in reply to the action-step list (no CURRENT MIP IN THIS CHAT block): reply with the compiled plan (Stage 4) instead, and call `download_file` once they ask to download it
 - Pass each MIP section as a separate field — `goal`, `objective`, `duration`, `action_plan` (array), `success_indicators` (array)
 - For in-progress MIPs, pass only the fields completed so far
 - For a compiled MIP, always pass `success_indicators`, as an empty array `[]` if the user removed them all. Leave it absent only for an in-progress MIP.
