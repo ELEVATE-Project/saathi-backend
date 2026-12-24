@@ -129,6 +129,10 @@ MIP_MSG_END_DATE_BEFORE_START = 'It looks like that date is before {start_date},
 MIP_MSG_END_DATE_BEFORE_CREATION = 'It looks like that date is before {created_on}, the day your improvement plan was made.'
 MIP_MSG_CLOSE_ALREADY_CLOSED = 'Your improvement plan is already marked as not completed.'
 MIP_MSG_CLOSE_NO_CHALLENGES = 'Before I close your improvement plan, could you share what got in the way?'
+# The reply the bot relays once close_mip closed the MIP (not completed).
+MIP_MSG_CLOSED = ("Thank you for letting me know. I understand that things can change, and I appreciate you sharing "
+                  "the reason. I won't check in on your improvement plan anymore. If you decide to complete it later, "
+                  'you can always come back and let me know.')
 MIP_MSG_STEP_UNKNOWN = "Your improvement plan has no step {steps}. It has steps 1 to {count}."
 MIP_MSG_COMPLETION_NOT_CLAIMED = "Your improvement plan isn't marked as complete yet."
 # The congratulation the bot relays once complete_mip saved the completion date: the day the user gave, or (they

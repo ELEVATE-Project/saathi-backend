@@ -106,7 +106,7 @@ from chatbot.constants.messages import (
     MIP_MSG_START_DATE_KEPT, MIP_MSG_START_DATE_UPDATE_FAILED, MIP_MSG_START_DATE_SET,
     MIP_MSG_START_DATE_SET_BEFORE_COMPLETION, MIP_MSG_START_DATE_SET_PAST,
     MIP_MSG_START_DATE_UNKNOWN, MIP_MSG_START_DATE_UNKNOWN_KEEP_EXISTING,
-    MIP_MSG_COMPLETED, MIP_MSG_COMPLETED_REPORTED_DAY, MIP_MSG_END_DATE_FUTURE_AFTER_CHECK_IN, MIP_MSG_TOOL_FAILED,
+    MIP_MSG_CLOSED, MIP_MSG_COMPLETED, MIP_MSG_COMPLETED_REPORTED_DAY, MIP_MSG_END_DATE_FUTURE_AFTER_CHECK_IN, MIP_MSG_TOOL_FAILED,
     MIP_MSG_TOOL_NEEDS_USER_REPLY,
     MIP_MSG_TOOL_NO_MIP, MIP_MSG_TOOL_NOT_ALLOWED,
 )
@@ -781,7 +781,7 @@ def _close(mip, arguments, call):
     result = completion.close_mip(mip.pk, challenges=arguments.get(MIP_TOOL_ARG_CHALLENGES), today=call.today)
     if result.mip is None:
         return _refused(mip, result)
-    text = _result(MIP_TOOL_RESULT_SAVED, mip_id=result.mip.pk, next=MIP_TOOL_NEXT_CLOSED)
+    text = _result(MIP_TOOL_RESULT_SAVED, mip_id=result.mip.pk, closing_message=MIP_MSG_CLOSED, next=MIP_TOOL_NEXT_CLOSED)
     return MipToolResult(text, _tag_extra(call.session_id, status_before, result.mip.status))
 
 

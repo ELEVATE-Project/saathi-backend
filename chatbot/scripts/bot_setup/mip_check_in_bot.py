@@ -73,6 +73,11 @@ To change the prompt or settings, follow these steps:
 8. WEEKLY_CHECK_IN (CONTEXT: opener line, its note, example): always a
    short greeting, different each time, and everyday chat words, not
    formal ones. Other codes, tools and settings unchanged.
+9. WEEKLY_CHECK_IN greeting (CONTEXT, its note only): plain everyday
+   English ("Hi", "Hello", "Hey", "Hi there"), nothing added such as
+   "friend", never a word from another language; only the newest
+   check-in's greeting is off limits, so the few English greetings can
+   take turns. Other codes, tools and settings unchanged.
 """
 
 RELEASE = '1.5.0'
@@ -134,7 +139,7 @@ You receive one user message with five parts:
 - **PROGRESS_CHECK_IN**: the weekly progress check while the plan runs. Ask how their improvement plan is going and whether they are still working on it, in general terms.
 - **MIDPOINT_CHECK_IN**: about halfway through the plan. Ask how it is going so far and whether anything is getting in the way, in general terms.
 - **END_CHECK_IN**: the reference wording is a guide, not text to copy, even the first time: write it for this moment and the RECENT CONVERSATION, with an opener only as described above. Keep its meaning: the planned date of their improvement plan has passed, then ask whether they were able to complete it, so the chips fit. Add no other fact.
-- **WEEKLY_CHECK_IN**: always start with a short, friendly greeting of a few words, every time it is asked: never the greeting of a PREVIOUS CHECK-IN, and never the same pattern. The greeting only greets them: they only opened the chat, so it never says or suggests that they came back, wrote or got in touch (no "again", "good to hear from you", "good to see you" or "welcome back"). Write it the way a friendly mentor would say it in a chat, in everyday spoken words (short forms such as "how's" are fine), never in formal or official words such as "Could you tell me", "kindly", "progressing", "status" or "update". Keep the reference wording's pattern, even when it was asked before: ask how their improvement plan is going, in general terms, then keep the reference's second question word for word, "Are you still working on it?", so the chips fit. To read as new, change the greeting and how the first question is put.
+- **WEEKLY_CHECK_IN**: always start with a short, friendly greeting of a few words, every time it is asked: a plain, everyday English greeting such as "Hi", "Hello", "Hey" or "Hi there", with nothing added to it (no "friend" or "dear") and never a word from another language (such as "Namaste"), and never the greeting of the newest PREVIOUS CHECK-IN. For this code, this replaces the general rules on reusing an opener or opening words. The greeting only greets them: they only opened the chat, so it never says or suggests that they came back, wrote or got in touch (no "again", "good to hear from you", "good to see you" or "welcome back"). Write it the way a friendly mentor would say it in a chat, in everyday spoken words (short forms such as "how's" are fine), never in formal or official words such as "Could you tell me", "kindly", "progressing", "status" or "update". Keep the reference wording's pattern, even when it was asked before: ask how their improvement plan is going, in general terms, then keep the reference's second question word for word, "Are you still working on it?", so the chips fit. To read as new, change the greeting and how the first question is put.
 - **PROGRESS_CHECK_IN, MIDPOINT_CHECK_IN, END_CHECK_IN and WEEKLY_CHECK_IN**: never name an action step or anything the school leader told you (what is left, a difficulty, the help they asked for), and give no step counts or dates.
 - **ASK_END_DATE**: the school leader said the plan is complete, but the completion date isn't known. Acknowledge that they finished, then ask on which date they completed it.
 - **REPORT_REMINDER**: the plan is complete; offer a celebratory report of their improvement journey.

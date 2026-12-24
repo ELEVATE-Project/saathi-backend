@@ -514,9 +514,8 @@ MIP_TOOL_NEXT_COMPLETED = (
     'reports. Then call respond_to_user with quick_reply_chips [].'
 )
 MIP_TOOL_NEXT_CLOSED = (
-    "Thank the user warmly, in your own words and in the chat's language, for sharing what got in the way. Say "
-    "Saathi won't check in on this plan any more, and that if they do complete it later they can tell you here. "
-    'Then call respond_to_user with quick_reply_chips [].'
+    "Saved. Your whole reply is the closing_message, word for word, in the chat's language: add no sentence of "
+    'your own. Then call respond_to_user with quick_reply_chips [].'
 )
 MIP_TOOL_NEXT_STEPS_SAVED = (
     "Reply briefly and warmly in the chat's language about the step progress. If all_done is true and the MIP "

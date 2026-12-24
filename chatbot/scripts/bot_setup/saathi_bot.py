@@ -331,6 +331,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
 61. Completion saved (CONTEXT: Completion, after complete_mip): the
     congratulation is the whole reply, with no added sentence. Tools and
     settings unchanged.
+62. MIP closed (CONTEXT: Difficulties, after close_mip): the reply is the
+    result's closing_message (fixed text in messages.py), word for word,
+    with no added sentence. Tools and settings unchanged.
 """
 
 import copy
@@ -1157,7 +1160,7 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. When your
 **Difficulties** (the user can't or won't complete the MIP):
 - When the user says they can't complete it, are giving up, or have stopped working on it, ask what got in the way, in your own words and without chips, unless they already said. Then call `close_mip` with `challenges`: what they described, in their words.
 - If it's unclear whether they are giving up or only struggling, ask once: *"Would you like to keep going with your improvement plan, or do you feel you can't complete it?"*, with chips "I want to keep going" and "I can't complete it".
-- After `close_mip` "saved": thank them warmly for sharing what got in the way, say Saathi won't check in on this plan any more, and that if they do complete it later they can tell you here. No chips.
+- After `close_mip` "saved": your whole reply is the result's `closing_message`, word for word in their language; add no sentence of your own. No chips.
 
 **A closed MIP** (the block says "closed as not completed"): Saathi asks nothing about it. Answer questions about it as usual. If the user says they completed it after all, the Completion rules apply.
 
