@@ -95,6 +95,13 @@ CHIPS_FOLLOW_UP_INSTRUCTION = (
     'Do not write any more text and do not call any other tool.'
 )
 
+# ── Unexpected script in a reply (base_response_handler) ──────────────────────
+# CJK letters (Han, Hiragana, Katakana, Hangul). The model writes in English (other chat languages are translated
+# afterwards), so such a letter in its reply that the request never had is a sampling slip, e.g. "describe the方法"
+# for "method". The non-stream call is then made once more; nothing is removed from a reply.
+LLM_UNEXPECTED_SCRIPT_PATTERN = (r'[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af'
+                                 r'\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003134f]')
+
 # ── Web search tool (base_response_handler) ─────────────────────────────────
 # The gateway runs web search as a server tool; the backend never executes it. These are the names the model
 # sees for it: Anthropic's own tool, and OpenRouter's openrouter:web_search with a non-native engine (e.g. exa).
@@ -283,13 +290,27 @@ MIP_CONTEXT_START_DATE_QUESTION_LINE = (
     f'the "change it?" question end with quick_reply_chips exactly ["{MIP_START_DATE_CHIP_KEEP}", "{MIP_START_DATE_CHIP_CHANGE}"], '
     'instead of the side-question closing. For "What date ...?" use no chips'
 )
+# The completion date of a completed MIP can't change. What the reply says when the user asks to change it: written
+# by the model from the MIP's real title and completion day (MIP block line below and complete_mip's result).
+MIP_COMPLETION_DATE_LOCKED_REPLY = (
+    "reply in the style of this example, worded for what they asked, in plain everyday words (never \"locked\" or "
+    "\"record\"): \"I understand you'd like to make a change. Since you've already completed your improvement plan on "
+    "[completion day], the date can no longer be changed. Your progress is saved here. If you have any questions "
+    "about your plan, I'm happy to help!\" ([completion day] written out, not bold)"
+)
 # Line in the MIP facts block (context.py) once a MIP has its end date: nothing in it can be changed. A request to
 # change it is refused kindly, without offering a new plan here (one MIP per chat; a new one needs a new chat).
 MIP_CONTEXT_COMPLETED_DATES_LINE = (
     '- it is completed, so nothing in it can be changed: not its goal, objective, action steps, success indicators, '
-    'start date or completion date. If the user asks to change any of it, say so kindly and briefly, and that they '
-    'can still ask anything about it. Never offer to start a new or fresh plan: this chat holds one MIP. Only when '
-    'the user asks for a new challenge or plan, follow the next line'
+    'start date or completion date. If the user asks to change any of it, reply in the style of this example, worded '
+    'for what they asked, in plain everyday words (never "locked" or "record"): "I understand you\'d like to make a '
+    'change. Since you\'ve already completed your improvement plan, the details can no longer be changed. Your plan '
+    'will remain saved here with the start date of [start day] and the completion date of [completion day]. If you '
+    'have any questions about your plan, I\'m here to help!" ([start day] and [completion day]: the start date and '
+    'the "completed on" day above, written out, not bold). '
+    f'If they ask to change the completion date, {MIP_COMPLETION_DATE_LOCKED_REPLY} '
+    '([completion day]: the "completed on" day above). Never offer to start a new or fresh plan: this chat holds one '
+    'MIP. Only when the user asks for a new challenge or plan, follow the next line'
 )
 # Line in the MIP facts block (context.py) until a MIP is completed: a celebratory report (story) needs a completed
 # MIP, so about a request for one (or for a template or draft of it) the bot says only this short reply. The rest of
@@ -298,7 +319,7 @@ MIP_CONTEXT_REPORT_NOT_YET_LINE = (
     '- a celebratory report or story of this MIP can be made only after it is completed. If the user asks for one, '
     'handle the rest of their message as usual (a completion they report comes first: once complete_mip returns '
     '"saved", follow the completion rules instead of this line); about the report, say only this, in their language: '
-    '"You can create the celebratory report once your **[title]** MIP is completed. When you\'ve finished it, tell me '
+    '"You can create the celebratory report once your improvement plan is completed. When you\'ve finished it, tell me '
     'here." Do not write, offer or outline that report or story, or a template, outline or draft of it'
 )
 # extra_content key on the bot message that asked for the new start date (change_choice "change"); its value is the
@@ -428,11 +449,14 @@ MIP_TOOL_NEXT_START_DATE_ASK_EXACT = (
 # words, so it fits what the user said. No sample sentence: Haiku 5.5 copies examples.
 MIP_START_DATE_BEFORE_CREATION_RULE = (
     'Nothing was saved. The date the user gave (date_given) is before the day this plan was created '
-    "(plan_created_on), so it can't be the start date. Write this reply yourself, in the chat's language, in simple "
-    'everyday words that fit what the user just said: say that date_given is before the day the plan was created, '
-    'plan_created_on, and that the plan can start that day or any day after it, naming both dates exactly as given '
-    "(the reason is the day the plan was created, not today's date). Keep it short and kind, never make the user "
-    'feel they did something wrong, and use no technical words such as invalid, validation or creation date.'
+    "(plan_created_on), so it can't be the start date. Write this reply yourself, in the chat's language, as a "
+    'friendly, conversational reply that fits this moment and what the user just said: open with a short, light '
+    'reaction to their date, then say it looks like date_given is before the day their improvement plan was created, '
+    'plan_created_on, and that a start date can be that day or any day after it, naming both dates exactly as given '
+    "(the reason is the day the plan was created, not today's date). Don't tell them that nothing was saved or "
+    'changed. Vary the wording: never repeat a sentence you already wrote in this chat. Keep it short and kind, never '
+    'make the user feel they did something wrong, and use no technical words such as invalid, validation or creation '
+    'date.'
 )
 # In reply to a start-date question (after "Change it", a proposal, or a question the bot wrote itself): ask again.
 MIP_TOOL_NEXT_START_DATE_BEFORE_CREATION_ASK = (
@@ -457,7 +481,8 @@ MIP_TOOL_NEXT_START_DATE_BEFORE_CREATION_FIRST = (
 )
 MIP_TOOL_NEXT_START_DATE_VAGUE_FIRST_TIME = (
     'Nothing was saved and nothing was counted. No start date is saved yet, so start_date_vague is not used here: '
-    'follow the start date rules for a first start date in the prompt.'
+    'follow the start date rules for a first start date in the prompt (for a period such as "next week", the "A '
+    'period with no single day" rule: ask warmly which day they have in mind; never propose a day).'
 )
 MIP_TOOL_NEXT_START_DATE_GUESS_FIRST_TIME = (
     'Nothing was saved. No start date is saved yet, so start_date_guessed is not used here: ask the user yourself, '
@@ -491,14 +516,13 @@ MIP_TOOL_NEXT_CLAIM_WITHDRAWN = (
     "Reply briefly and warmly that you've noted it's still in progress. No chips unless you offer a choice."
 )
 MIP_TOOL_NEXT_COMPLETED = (
-    "Saved. Tell the user the congratulation in the chat's language, keeping its MIP title and date exactly; you "
-    'may add one short warm sentence of your own crediting their effort. Ask no confirmation, add no schedule and '
-    'nothing about check-ins or reports. Then call respond_to_user with quick_reply_chips [].'
+    "Saved. Your whole reply is the congratulation, word for word, in the chat's language, keeping its date "
+    'exactly: add no sentence of your own. Ask no confirmation, add no schedule and nothing about check-ins or '
+    'reports. Then call respond_to_user with quick_reply_chips [].'
 )
 MIP_TOOL_NEXT_CLOSED = (
-    "Thank the user warmly, in your own words and in the chat's language, for sharing what got in the way. Say "
-    "Saathi won't check in on this plan any more, and that if they do complete it later they can tell you here. "
-    'Then call respond_to_user with quick_reply_chips [].'
+    "Saved. Your whole reply is the closing_message, word for word, in the chat's language: add no sentence of "
+    'your own. Then call respond_to_user with quick_reply_chips [].'
 )
 MIP_TOOL_NEXT_STEPS_SAVED = (
     "Reply briefly and warmly in the chat's language about the step progress. If all_done is true and the MIP "
@@ -524,6 +548,13 @@ MIP_TOOL_NEXT_REFUSED = (
 MIP_TOOL_NEXT_END_DATE_FUTURE = (
     "Tell the user the message as it is, in the chat's language: it already asks for the day. Ask no "
     'other question and add no date of your own; no chips (quick_reply_chips []). Nothing was saved.'
+)
+# complete_mip on a MIP that already has its completion date: no fixed message, the model writes the reply from the
+# result's title and end_date_text. Claim, close and step updates keep their fixed message.
+MIP_TOOL_NEXT_END_DATE_COMPLETED = (
+    "Nothing was saved: this MIP was saved as completed earlier, so you may say it is completed. In the chat's "
+    f"language, {MIP_COMPLETION_DATE_LOCKED_REPLY}, using this result's end_date_text as the completion day. Ask for "
+    "no date and no other question. No chips (quick_reply_chips [])."
 )
 MIP_TOOL_NEXT_CLAIM_FIRST = (
     'Nothing was saved. If the user said in this chat that the whole MIP is complete, call claim_mip_completion '
@@ -611,9 +642,11 @@ MIP_NEW_PLAN_OFFER_CUE_PATTERNS = (
     r"are there|do you have|have you got|tell me|share with me)\b",
     r"^(?:yes,?\s+|or\s+)?(?:want to|start|build|create|begin|work on|tackle|share|pick|choose|try)\b",
 )
-# Words about this chat's own MIP ("this step", "your plan", "step 2", its title): such a text is not a new offer.
-MIP_NEW_PLAN_THIS_MIP_PATTERN = (r"\b(?:this|the|your|these|that|each|every)\s+(?:\d+\s+)?(?:steps?|plan|mip|week|"
-                                 r"actions?|objective|goal|check-?ins?)\b|\b(?:step|week)\s+\d|\bthismip\b")
+# Words about this chat's own MIP ("this step", "your plan", "your improvement plan", "step 2", its title): such a
+# text is not a new offer.
+MIP_NEW_PLAN_THIS_MIP_PATTERN = (r"\b(?:this|the|your|these|that|each|every)\s+(?:\d+\s+)?(?:steps?|"
+                                 r"(?:improvement\s+)?plan|mip|week|actions?|objective|goal|check-?ins?)\b|"
+                                 r"\b(?:step|week)\s+\d|\bthismip\b")
 MIP_NEW_PLAN_TITLE_PLACEHOLDER = 'thismip'
 # A reply that mentions a new chat is kept whole: it points to where a new plan goes (New chat in the menu).
 MIP_NEW_PLAN_OFFER_KEEP_MARKER = 'new chat'
