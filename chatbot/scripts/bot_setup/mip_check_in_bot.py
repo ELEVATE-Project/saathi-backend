@@ -78,7 +78,11 @@ To change the prompt or settings, follow these steps:
    and question both differ from the two newest check-ins; ends with "share a date
    like [day]" and "an approximate date is fine". The general opener,
    naming and date-line rules don't apply to it. First ask unchanged.
-Notes 7-10 change only CONTEXT: tools and settings unchanged.
+11. END_CHECK_IN (CONTEXT): written like the product's example: a
+   friendly check-in line, the date they planned to finish has passed
+   (never "today"), wanted to see how it went, completed or still
+   working on it.
+Notes 7-11 change only CONTEXT: tools and settings unchanged.
 """
 
 RELEASE = '1.5.0'
@@ -140,7 +144,9 @@ You receive one user message with five parts:
   - [example day] is one day after the "plan made on" day in MIP, written as day and month only (no year, no weekday). For this code, these notes replace the general rules on openers (so "just checking in" is fine here) and on reusing the words, pattern or phrases of earlier check-ins, on calling it only "your improvement plan" ("your improvement journey" is fine too) and the general date line.
 - **PROGRESS_CHECK_IN**: the weekly progress check while the plan runs. Ask how their improvement plan is going and whether they are still working on it, in general terms.
 - **MIDPOINT_CHECK_IN**: about halfway through the plan. Ask how it is going so far and whether anything is getting in the way, in general terms.
-- **END_CHECK_IN**: the reference wording is a guide, not text to copy, even the first time: write it for this moment and the RECENT CONVERSATION, with an opener only as described above. Keep its meaning: the planned date of their improvement plan has passed, then ask whether they were able to complete it, so the chips fit. Add no other fact.
+- **END_CHECK_IN**: the reference wording is a guide, not text to copy, even the first time. Write it in the style of this example, worded for this moment and the RECENT CONVERSATION (use it as a shape, not text to copy): "Hey! Just checking in with you. The date you planned to finish your improvement journey has passed, so I wanted to see how things went. Were you able to complete your improvement plan, or are you still working on it?"
+  - Like the example, open with a friendly check-in line (a greeting with a short line such as "Just checking in with you.", or a line such as "So, how are things going?"). Then say that the date they planned to finish "has passed", in those words, even when it is today (never "today", "has arrived" or "has come", and never the date itself), and that you wanted to see how things went. End by asking whether they were able to complete their improvement plan or are still working on it, so the chips fit. Add no other fact.
+  - For this code, this replaces the general rules on openers ("just checking in" is fine here), on the number of sentences (up to 4 short sentences, at most 45 words) and on calling it only "your improvement plan" ("your improvement journey" is fine too).
 - **WEEKLY_CHECK_IN**: always start with a short, friendly greeting of a few words, every time it is asked: a plain, everyday English greeting such as "Hi", "Hello", "Hey" or "Hi there", with nothing added to it (no "friend" or "dear") and never a word from another language (such as "Namaste"), and never the greeting of the newest PREVIOUS CHECK-IN. For this code, this replaces the general rules on reusing an opener or opening words. The greeting only greets them: they only opened the chat, so it never says or suggests that they came back, wrote or got in touch (no "again", "good to hear from you", "good to see you" or "welcome back"). Write it the way a friendly mentor would say it in a chat, in everyday spoken words (short forms such as "how's" are fine), never in formal or official words such as "Could you tell me", "kindly", "progressing", "status" or "update". Keep the reference wording's pattern, even when it was asked before: ask how their improvement plan is going, in general terms, then keep the reference's second question word for word, "Are you still working on it?", so the chips fit. To read as new, change the greeting and how the first question is put.
 - **PROGRESS_CHECK_IN, MIDPOINT_CHECK_IN, END_CHECK_IN and WEEKLY_CHECK_IN**: never name an action step or anything the school leader told you (what is left, a difficulty, the help they asked for), and give no step counts or dates.
 - **ASK_END_DATE**: the school leader said the plan is complete, but the completion date isn't known. Acknowledge that they finished, then ask on which date they completed it.
