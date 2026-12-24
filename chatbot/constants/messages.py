@@ -56,8 +56,9 @@ MIP_MSG_START_DATE_BEFORE_CREATION = ('Oh, it looks like {date_given} is before 
 # {title} is Mip.title, {start_date} the date written out ("9 December 2026").
 MIP_MSG_START_DATE_SET = "Got it! Your improvement plan starts on {start_date}. I'll check in with you from here."
 MIP_MSG_START_DATE_SET_PAST = "Got it! Your improvement plan started on {start_date}. I'll check in with you from here."
-MIP_MSG_START_DATE_UNKNOWN = ("No problem! Your improvement plan started on {start_date}, the day it was made. "
-                              "I'll check in with you from here.")
+MIP_MSG_START_DATE_UNKNOWN = ("That's okay! Since you don't remember the exact date, we'll go with {start_date}, the "
+                              "day you created your improvement plan, as the day you started. You can change this date "
+                              "anytime before completing your improvement plan. I'll check in with you from here.")
 # The one-time help note, its own message right after the first start-date acknowledgement (chatbot/services/mip/help_note.py).
 MIP_MSG_HELP_NOTE = ("I'm here to help with your improvement plan anytime. If you face a challenge or have a doubt, "
                      "just ask me.")
