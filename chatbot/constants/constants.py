@@ -509,9 +509,9 @@ MIP_TOOL_NEXT_CLAIM_WITHDRAWN = (
     "Reply briefly and warmly that you've noted it's still in progress. No chips unless you offer a choice."
 )
 MIP_TOOL_NEXT_COMPLETED = (
-    "Saved. Tell the user the congratulation in the chat's language, keeping its MIP title and date exactly; you "
-    'may add one short warm sentence of your own crediting their effort. Ask no confirmation, add no schedule and '
-    'nothing about check-ins or reports. Then call respond_to_user with quick_reply_chips [].'
+    "Saved. Your whole reply is the congratulation, word for word, in the chat's language, keeping its date "
+    'exactly: add no sentence of your own. Ask no confirmation, add no schedule and nothing about check-ins or '
+    'reports. Then call respond_to_user with quick_reply_chips [].'
 )
 MIP_TOOL_NEXT_CLOSED = (
     "Thank the user warmly, in your own words and in the chat's language, for sharing what got in the way. Say "

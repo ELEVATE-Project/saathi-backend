@@ -134,8 +134,9 @@ MIP_MSG_COMPLETION_NOT_CLAIMED = "Your improvement plan isn't marked as complete
 # The congratulation the bot relays once complete_mip saved the completion date: the day the user gave, or (they
 # don't remember it) the day they said it was complete.
 MIP_MSG_COMPLETED = "Congratulations on completing your improvement plan on {end_date}! That's a great achievement."
-MIP_MSG_COMPLETED_REPORTED_DAY = ("Congratulations on completing your improvement plan! I've saved {end_date}, the day you "
-                                  'told me it was complete, as its completion date.')
+MIP_MSG_COMPLETED_REPORTED_DAY = ("Thanks okay, no worries about the exact date! I've saved {end_date}, the day you told me it was "
+                                  'complete, as its completion date. Congratulations on completing your improvement '
+                                  'plan!')
 # ── MIP check-ins: the completion-date question used when the rule's template can't be used, e.g. it names
 # {end_date}, which is never saved while this is asked (chatbot/services/mip/check_in_messages.py) ──
 MIP_MSG_CHECK_IN_END_DATE_QUESTION = 'When did you complete your improvement plan? An approximate date is fine.'

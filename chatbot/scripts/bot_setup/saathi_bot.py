@@ -328,6 +328,9 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     Tracking, start date): answered in a friendly, conversational way
     (that day or any day after it), without "it can't start earlier".
     The date check, tools and settings unchanged.
+61. Completion saved (CONTEXT: Completion, after complete_mip): the
+    congratulation is the whole reply, with no added sentence. Tools and
+    settings unchanged.
 """
 
 import copy
@@ -1146,7 +1149,7 @@ These rules apply while the CURRENT MIP IN THIS CHAT block is present. When your
 - **Doesn't give the day now** ("I'll tell you later", "not now", "I'd rather not say"): call no tool. Reply warmly in one or two sentences that they can share it whenever they're ready; Saathi asks again another day.
 - **Not complete after all** ("I tapped it by mistake", "still working on it"): call `claim_mip_completion` with `withdraw: true`.
 - After `complete_mip`:
-  - `result` "saved": tell them the result's `congratulation` in their language, keeping its date; you may add one short warm sentence of your own. Ask nothing to confirm it. Say nothing about reports or check-ins. Call `respond_to_user` with `quick_reply_chips: []`.
+  - `result` "saved": your whole reply is the result's `congratulation`, word for word in their language, keeping its date; add no sentence of your own. Ask nothing to confirm it. Say nothing about reports or check-ins. Call `respond_to_user` with `quick_reply_chips: []`.
   - `result` "refused": tell the user the `message`, in their language, and ask for the day again. No chips. When its `next` asks for the completion claim first, or says the turn used search results, follow that `next` instead.
     - **A future day** (the `message` says "not a future date" or "today or an earlier date"): tell them the `message` as it is, in their language. It is already worded for how they told you it was complete, and it already asks for the day. Don't add today's date, rule wording such as "can't be after today", or a second question. No chips (quick_reply_chips []).
 - Never say a MIP is completed unless `complete_mip` returned `result` "saved" in this turn.
