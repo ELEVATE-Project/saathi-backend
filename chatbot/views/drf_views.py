@@ -73,19 +73,18 @@ class OwnedChatMixin(OwnerOnlyMixin):
 class ChatHistoryPagination(LimitOffsetPagination):
     """
     The chat-history pages, with two changes. Frontends read only the page they get.
-    CompanyChatListCreateView.list sets the two flags:
-    - newest_history_page: a plain ?session= load (no limit, no offset), from any frontend, gets the chat's
-      newest rows, still oldest first, instead of its oldest ones. A check-in, report card or "report updated"
-      line that load saves is among the newest rows, so it is shown, also in a chat of more than `limit` rows.
-    - legacy_history_load (older frontends, without ?mip_check_ins=socket), and every newest page: a page that
-      starts inside the first `limit` rows links `previous` to exactly the rows before it (limit=<offset>), so
-      paging back never repeats a row. DRF's own link asks for the first `limit` rows.
-    Other requests of the current frontend (with a limit or an offset) keep DRF's behaviour.
+    - newest_history_page (set by CompanyChatListCreateView.list): a plain ?session= load (no limit, no offset),
+      from any frontend, gets the chat's newest rows, still oldest first, instead of its oldest ones. A check-in,
+      report card or "report updated" line that load saves is among the newest rows, so it is shown, also in a
+      chat of more than `limit` rows.
+    - A page that starts inside the first `limit` rows links `previous` to exactly the rows before it
+      (limit=<offset>), so paging back from the newest page never repeats a row. DRF's own link asks for the
+      first `limit` rows.
+    A request with a limit or an offset gets the same rows as with DRF.
     """
 
     def paginate_queryset(self, queryset, request, view=None):
         self.newest_page = getattr(view, 'newest_history_page', False)
-        self.exact_previous = getattr(view, 'legacy_history_load', False) or self.newest_page
         return super().paginate_queryset(queryset, request, view)
 
     def get_offset(self, request):
@@ -94,7 +93,7 @@ class ChatHistoryPagination(LimitOffsetPagination):
         return super().get_offset(request)
 
     def get_previous_link(self):
-        if self.exact_previous and 0 < self.offset < self.limit:
+        if 0 < self.offset < self.limit:
             url = replace_query_param(self.request.build_absolute_uri(), self.limit_query_param, self.offset)
             return remove_query_param(url, self.offset_query_param)
         return super().get_previous_link()
@@ -106,7 +105,6 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     filter_backends = [django_filters.rest_framework.DjangoFilterBackend]
     filterset_fields = ['message', 'sender', 'receiver', 'session', 'status']
     # Set by list(); read by ChatHistoryPagination.
-    legacy_history_load = False
     newest_history_page = False
 
     def get_queryset(self):
@@ -124,7 +122,6 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
                 response.data.update(self._check_in_hint(request))
             return response
         # Older frontends: only the plain load sends due check-ins, so a check-in it saves is on its page.
-        self.legacy_history_load = True
         if self.newest_history_page:
             self._send_due_mip_check_ins(request)
         return super().list(request, *args, **kwargs)
