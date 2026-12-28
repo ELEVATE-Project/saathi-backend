@@ -72,19 +72,20 @@ class OwnedChatMixin(OwnerOnlyMixin):
 
 class ChatHistoryPagination(LimitOffsetPagination):
     """
-    The chat-history pages, with two changes for older frontends (requests without ?mip_check_ins=socket).
-    Those frontends read only the page they get. CompanyChatListCreateView.list sets the two flags:
-    - newest_history_page: a plain ?session= load (no limit, no offset) gets the chat's newest rows, still
-      oldest first, instead of its oldest ones. A check-in that load sends is the newest row, so it is shown.
-    - legacy_history_load: a page that starts inside the first `limit` rows links `previous` to exactly the
-      rows before it (limit=<offset>), so paging back never repeats a row. DRF's own link asks for the first
-      `limit` rows.
-    The current frontend's requests keep DRF's behaviour.
+    The chat-history pages, with two changes. Frontends read only the page they get.
+    CompanyChatListCreateView.list sets the two flags:
+    - newest_history_page: a plain ?session= load (no limit, no offset), from any frontend, gets the chat's
+      newest rows, still oldest first, instead of its oldest ones. A check-in, report card or "report updated"
+      line that load saves is among the newest rows, so it is shown, also in a chat of more than `limit` rows.
+    - legacy_history_load (older frontends, without ?mip_check_ins=socket), and every newest page: a page that
+      starts inside the first `limit` rows links `previous` to exactly the rows before it (limit=<offset>), so
+      paging back never repeats a row. DRF's own link asks for the first `limit` rows.
+    Other requests of the current frontend (with a limit or an offset) keep DRF's behaviour.
     """
 
     def paginate_queryset(self, queryset, request, view=None):
         self.newest_page = getattr(view, 'newest_history_page', False)
-        self.exact_previous = getattr(view, 'legacy_history_load', False)
+        self.exact_previous = getattr(view, 'legacy_history_load', False) or self.newest_page
         return super().paginate_queryset(queryset, request, view)
 
     def get_offset(self, request):
@@ -104,7 +105,7 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     pagination_class = ChatHistoryPagination
     filter_backends = [django_filters.rest_framework.DjangoFilterBackend]
     filterset_fields = ['message', 'sender', 'receiver', 'session', 'status']
-    # Set by list() for older frontends; read by ChatHistoryPagination.
+    # Set by list(); read by ChatHistoryPagination.
     legacy_history_load = False
     newest_history_page = False
 
@@ -114,15 +115,16 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     def list(self, request, *args, **kwargs):
         # The report sync comes first, so its card and the check-in decision below see the synced report.
         self._sync_mip_stories(request)
+        # Frontends read only the page they get. A plain ?session= load gets the chat's newest page, so a report
+        # card or check-in saved by this request is on the page it returns, however long the chat is.
+        self.newest_history_page = self._plain_session_load(request)
         if request.query_params.get(CHAT_HISTORY_CHECK_INS_PARAM) == CHAT_HISTORY_CHECK_INS_SOCKET:
             response = super().list(request, *args, **kwargs)
             if isinstance(response.data, dict):
                 response.data.update(self._check_in_hint(request))
             return response
-        # Older frontends read only the page they get. A plain ?session= load gets the chat's newest page, and
-        # only that load sends due check-ins, so a check-in it saves is always on the page it returns.
+        # Older frontends: only the plain load sends due check-ins, so a check-in it saves is on its page.
         self.legacy_history_load = True
-        self.newest_history_page = self._plain_session_load(request)
         if self.newest_history_page:
             self._send_due_mip_check_ins(request)
         return super().list(request, *args, **kwargs)
