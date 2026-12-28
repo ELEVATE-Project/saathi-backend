@@ -49,6 +49,9 @@ To change the prompt or settings, follow these steps:
 5. Caller note corrected: it is run by Saathi's open-story flow before the
    POST to Mitra, not by a Saathi API that Mitra pulls from. Prompt and
    settings are unchanged, so no sync run is needed.
+6. One rule added: anything about the celebratory report itself is ignored
+   ("create my celebratory report" could be listed as a help request).
+   Nothing else changed; needs a sync run.
 """
 
 RELEASE = '1.5.0'
@@ -75,6 +78,7 @@ You receive one user message with two parts:
 - Never invent, infer or embellish. If you are not sure the user said it, leave it out.
 - Ignore Saathi's own suggestions unless the user confirmed they acted on them.
 - Ignore greetings, quick-reply chips, start-date or end-date exchanges, and small talk.
+- Ignore anything about the celebratory report itself (asking to create, continue or change it, and Saathi's messages about it). It is not part of the MIP journey.
 - Write each item as one short, plain English sentence (about 25 words at most), in the third person (for example "Parent attendance at meetings improved."). Keep numbers, grades and programme names exactly as the user gave them.
 - Leave out personal data that is not needed: no phone numbers, email addresses or student names.
 - Merge duplicates. At most 5 items per list, most important first.

@@ -3,7 +3,8 @@
 **Service:** saathi-backend
 
 > ⚠️ **Back up the database before deploying.** This release runs migrations
-> `0105`–`0108`. They only create new tables.
+> `0105`–`0115`. They create the MIP tables, add one column to `chatbot_companychat`
+> (`0109`) and run two data backfills on the new MIP table (`0111`, `0114`).
 
 ---
 
@@ -272,6 +273,17 @@ tables. Source: [`chatbot/migrations/`](../../../../chatbot/migrations/)
 </details>
 
 <details markdown="1">
+<summary>0109–0111</summary>
+
+| Migration | Changes |
+|---|---|
+| `0109_companychat_bot_history_id` | `chatbot_companychat` (existing table): adds `bot_history_id` |
+| `0110_mip_company` | `chatbot_mip` + history: adds `company` |
+| `0111_mip_company_backfill` | data: fills `company` on existing MIP rows |
+
+</details>
+
+<details markdown="1">
 <summary>0112</summary>
 
 | Migration | Changes |
@@ -283,6 +295,17 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 
 </details>
 
+<details markdown="1">
+<summary>0113–0115</summary>
+
+| Migration | Changes |
+|---|---|
+| `0113_mip_completion_invalid_attempts` | `chatbot_mip` + history: adds `completion_invalid_attempts` |
+| `0114_mip_help_note_backfill` | data: marks the help note as shown on MIPs that already have a start date |
+| `0115_mipstory_generated_summary` | `chatbot_mipstory` + history: adds `generated_summary` |
+
+</details>
+
 ---
 
 ## Dependencies
@@ -290,10 +313,11 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 - **Python packages**: none added (`pyproject.toml` and `uv.lock` unchanged).
 - **Django**: `>=5.1` for `CheckConstraint(condition=...)`; `uv.lock` pins 5.2.
 - **PostgreSQL**: required for the JSON key constraints (`has_key` / `has_keys`).
-- **Env vars**: ten new (two for MIPs, seven for Mitra, one for the Saathi frontend's address).
-  - `MIP_SEND_STORY_CHECK_INS=false` (as in `sample.env`; missing or empty also means
-    false). Leave it false until the story capture work ships: it decides whether the report
-    check-ins are sent when a chat opens.
+- **Env vars**: eleven new (two for MIPs, eight for Mitra, one for the Saathi frontend's address).
+  - `MIP_SEND_STORY_CHECK_INS`: decides whether the report offer and the report check-ins are
+    sent. Set `true` wherever the celebratory report should work (dev and QA). `sample.env`
+    has `false`, and missing or empty also means false. Production's value is the team's
+    call at release time.
   - `MIP_DEFAULT_MAX_PER_CHAT=1` (default, as in `sample.env`). It is
   the MIP limit per chat for a bot whose `other_params.mip` sets no `max_per_chat`. Add
   it to the backend's environment config before deploying
@@ -367,8 +391,9 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     | Key | Value |
     |---|---|
     | `MIP_DEFAULT_MAX_PER_CHAT` | `1` |
-    | `MIP_SEND_STORY_CHECK_INS` | `false` |
+    | `MIP_SEND_STORY_CHECK_INS` | `true` on dev and QA (the report offer and reminders need it); production: decide at release |
     | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
+    | `MITRA_REFERENCE_FROM` | from the Mitra team; required (without it the report can't be opened, 503) |
     | `MITRA_CREATE_SESSION_API_PATH`, `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
     | `SAATHI_FE_BASE_URL` | the Saathi frontend's address in that environment (https, no trailing `/`) |
 
@@ -431,7 +456,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     rm -rf "$LIVE" && mv "$REL" "$LIVE"
     cd "$LIVE" && mkdir -p logs
 
-    # 3. Install dependencies and apply migrations 0105–0108
+    # 3. Install dependencies and apply migrations 0105–0115
     uv sync --frozen
     uv run --frozen python manage.py migrate --noinput
 
@@ -481,9 +506,10 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
 
     ```bash
     cd /opt/deployment/backend/saathi-service/saathi-backend-service
-    uv run --frozen python manage.py showmigrations chatbot | tail -4   # 0105–0108 all [X]
+    uv run --frozen python manage.py showmigrations chatbot | tail -11   # 0105–0115 all [X]
     grep '^MIP_DEFAULT_MAX_PER_CHAT=' .env                              # MIP_DEFAULT_MAX_PER_CHAT=1
-    grep '^MIP_SEND_STORY_CHECK_INS=' .env                              # MIP_SEND_STORY_CHECK_INS=false
+    grep '^MIP_SEND_STORY_CHECK_INS=' .env                              # true on dev and QA
+    grep -c '^MITRA_REFERENCE_FROM=.' .env                              # 1
     uv run --frozen python manage.py shell -c \
       "from django.conf import settings; print(settings.MIP_DEFAULT_MAX_PER_CHAT)"   # 1
     uv run --frozen python manage.py shell -c \
@@ -512,7 +538,7 @@ delete them in admin if needed.
 To drop the tables as well, run
 `uv run --frozen python manage.py migrate chatbot 0104_media_template`
 **before** redeploying, while the 1.5.0 code is still live (the previous
-checkout doesn't include `0105`–`0108`). This deletes all MIP rows.
+checkout doesn't include `0105`–`0115`). This deletes all MIP rows.
 
 ---
 
