@@ -789,6 +789,17 @@ MITRA_FAILURE_ALERT_COUNT = 5
 MITRA_FAILURE_ALERT_WINDOW_SECONDS = 600
 MITRA_FAILURE_CACHE_KEY = 'mitra:failures'
 MITRA_FAILURE_UNCOUNTED_STATUSES = (403, 404)
+# ── Mitra client (chatbot/services/mip/mitra_client.py) ──────────────────────
+# Names fixed by Mitra's contract; a change here changes how the token and session are handed over.
+MITRA_TOKEN_HEADER = 'x-auth-token'
+MITRA_FLOW_PARAM = 'flow'
+MITRA_ACCESS_TOKEN_PARAM = 'accToken'
+MITRA_REFRESH_TOKEN_PARAM = 'refToken'
+MITRA_LANGUAGE_PARAM = 'preferred_language'
+MITRA_SESSION_PARAM = 'sessionId'
+MITRA_MAX_ERROR_DETAIL_LENGTH = 200
+# Anything shaped like a JWT in Mitra's error text is masked, even when it isn't this request's token.
+MITRA_JWT_LIKE_RE = re.compile(r'eyJ[\w%+/=-]*\.[\w%+/=.-]*')
 # start_mip_story's "result" values.
 MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
 MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP

@@ -45,7 +45,6 @@ logger = logging.getLogger(LOGGER_NAME)
 
 # Context key sent to Mitra for each field (the names are not agreed with Mitra yet; rename here only).
 CONTEXT_KEYS = {
-    'mip_id': 'mip_id',
     'focus_area': 'focus_area',
     'goal': 'goal',
     'objective': 'objective',
@@ -98,7 +97,6 @@ def _plan_fields(mip, notes):
     steps = details.action_steps if details is not None and isinstance(details.action_steps, list) else []
     indicators = details.success_indicators if details is not None and isinstance(details.success_indicators, list) else []
     return {
-        'mip_id': mip.pk,
         'focus_area': _text(mip.title, MIP_STORY_TITLE_CHARS, 'title', notes),
         'goal': _text(details.goal if details else None, MIP_STORY_TEXT_CHARS, 'goal', notes),
         'objective': _text(details.objective if details else None, MIP_STORY_TEXT_CHARS, 'objective', notes),

@@ -36,7 +36,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, transaction
 
 from chatbot.constants.constants import (
-    LOGGER_NAME, MIP_HISTORY_REASON_STORY_STARTED, MIP_STORY_OPEN_NOT_AVAILABLE, MIP_STORY_OPEN_NOT_COMPLETED,
+    DEFAULT_LANGUAGE_CODE, LOGGER_NAME, MIP_HISTORY_REASON_STORY_STARTED, MIP_STORY_OPEN_NOT_AVAILABLE, MIP_STORY_OPEN_NOT_COMPLETED,
     MIP_STORY_OPEN_NOT_FOUND, MIP_STORY_OPEN_PROVIDER_DOWN, MIP_STORY_SUMMARY_CALL_KIND,
 )
 from chatbot.models import Mip, MipStory
@@ -45,8 +45,7 @@ from chatbot.services.mip import check_in_engine
 from chatbot.services.mip.check_in_messages import _details
 from chatbot.services.mip.common import SCHEDULE_FIELDS, get_story_provider, locked_mip
 from chatbot.services.mip.mitra_client import (
-    DEFAULT_LANGUAGE, MitraBadResponse, MitraError, MitraNotConfigured, build_redirect_url, create_session,
-    require_configured,
+    MitraBadResponse, MitraError, MitraNotConfigured, build_redirect_url, create_session, require_configured,
 )
 from chatbot.services.mip.story_context import CONTEXT_KEYS, build_story_context
 from chatbot.services.session_ownership import is_session_owner
@@ -178,7 +177,7 @@ def story_language(mip):
         value = (value or '').strip()
         if value and len(value) <= _LANGUAGE_MAX:
             return value
-    return DEFAULT_LANGUAGE
+    return DEFAULT_LANGUAGE_CODE
 
 
 def _reschedule(mip):

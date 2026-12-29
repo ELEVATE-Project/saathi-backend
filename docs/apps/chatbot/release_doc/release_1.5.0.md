@@ -79,6 +79,11 @@
     API then writes nothing and adds `mip_check_in_due` (bool) and `latest_message_id` to the response;
     when a check-in is due the frontend opens the socket to receive it. Without the parameter (older
     frontends) the API writes the due check-in before it returns the history, as before.
+  - **History pages:** a load with only `?session=` (no `limit`, no `offset`) returns the chat's newest 100
+    messages, oldest first, with and without `mip_check_ins=socket`. Before, the current frontend's request got
+    the oldest 100, so a new report card was missing in a longer chat. `previous` links to exactly the messages
+    before the page, so paging back repeats none. Requests with a `limit` or an `offset` return the same
+    messages as before. The frontend shows only the page it loads: older messages stay saved but aren't shown.
   - **Second tab or reload while it is being written:** a check-in claimed in the last 25 s and not saved
     yet still makes `mip_check_in_due` true. That client's task claims nothing, waits for the message
     and counts it in its done frame; the frontend then loads it from the history API.
@@ -148,7 +153,8 @@
     and the report reminders stop (`mip_check_in_due` is false in that same answer).
   - Once the report has a PDF, one report card is posted in the chat: a bot message with
     `extra_content.download {pdf_url, docx_url?, file_name}`, `mip_ids`, `mip_report {mip_id}` and `mip_indicator`.
-    It is on the page that load returns, and `latest_message_id` points at it.
+    It is on the page a plain load returns (the newest messages, however long the chat is), and
+    `latest_message_id` points at it.
   - An edit in Mitra (a newer `story.updated_at`, or a new PDF) replaces the saved text and files; when the links
     change, the card is updated in place and one "report updated" message follows it.
   - Only COMPLETED MIPs whose story has a Mitra session, and only while the company's report switch is on. A chat
@@ -175,20 +181,21 @@
   not repeated; nothing is written to `MipStory`, so the "continue" reminder clock is not restarted). They are
   translated into the chat language, and carry `extra_content {mip_ids, mip_report_status {mip_id, line}}` with
   `line` `ANSWERS_SAVED` or `BEING_PREPARED` (the frontend needs nothing for them):
-  - "Your answers are saved. You can continue your celebratory report for your {title} MIP whenever you like."
+  - "Your answers are saved. You can continue your celebratory report for your improvement plan whenever you like."
     when Mitra's `session_status` is IN_PROGRESS, PAUSED or RESUME and the story isn't final. Nothing for STARTED
     or a null status.
-  - "Thank you for sharing your improvement journey! Your celebratory report for your {title} MIP is being
-    prepared. It will appear here in this chat once it's ready." when Mitra's chat is COMPLETED but the story isn't
+  - "Thank you for sharing your improvement journey! Your celebratory report for your improvement plan is
+    being prepared. It will appear here in this chat once it's ready." when Mitra's chat is COMPLETED but the story isn't
     final, or the story is final but has no PDF yet. The report card follows once the PDF arrives.
   - A status line makes the chat "not quiet" for that open (as the card does), so a due check-in comes at the next
     open after 5 minutes.
-  - **Check-in wording:** `REPORT_REMINDER` and `REPORT_CONTINUE` now say "your {title} MIP" (catalogue §12, §16).
-    Chips and the weekly cadence are unchanged. The check-in writer bot's notes for the repeat reminder follow the
+  - **Check-in wording:** `REPORT_REMINDER` and `REPORT_CONTINUE` say "your improvement plan" or "your journey"
+    (catalogue §12, §16), as do all the report messages in the chat (`constants/messages.py`) and the Saathi prompt's
+    "Later" replies; only the download file name keeps the title. Chips and the weekly cadence are unchanged. The check-in writer bot's notes for the repeat reminder follow the
     catalogue's §13 shape. The Saathi prompt has one more bullet in the report section: if the user asks about the
     report while it is being prepared, the reply says so, with no tool.
-  - **Data to sync** (dry run first; each prints only these differences): `sync_saathi_bot.py` (two rule texts + the
-    prompt bullet) and `sync_saathi_mip_check_in_bot.py` (the writer notes). Pass the same `--provider` the
+  - **Data to sync** (dry run first; each prints only these differences): `sync_saathi_bot.py` (two rule texts, the
+    prompt bullet and the "Later" replies) and `sync_saathi_mip_check_in_bot.py` (the writer notes). Pass the same `--provider` the
     environment already uses: the scripts' default (`openrouter`) differs from a database set to `anthropic`, and
     the dry run shows it as a gateway provider/model change.
   - **QA note (cadence):** in Django admin, *MIP check-in rules*, `REPORT_REMINDER` / `REPORT_CONTINUE` can be set to

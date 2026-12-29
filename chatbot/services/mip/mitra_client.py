@@ -23,7 +23,6 @@ counted in the cache; the MITRA_FAILURE_ALERT_COUNT-th within MITRA_FAILURE_ALER
 Every failure raises a MitraError subclass; .status_code is Mitra's HTTP status, or None without a response.
 """
 import logging
-import re
 import time
 from urllib.parse import quote, quote_plus, urlencode
 
@@ -32,24 +31,13 @@ from django.conf import settings
 from django.core.cache import cache
 
 from chatbot.constants.constants import (
-    LOGGER_NAME, MITRA_FAILURE_ALERT_COUNT, MITRA_FAILURE_ALERT_WINDOW_SECONDS, MITRA_FAILURE_CACHE_KEY,
-    MITRA_FAILURE_UNCOUNTED_STATUSES,
+    DEFAULT_LANGUAGE_CODE, LOGGER_NAME, MITRA_ACCESS_TOKEN_PARAM, MITRA_FAILURE_ALERT_COUNT,
+    MITRA_FAILURE_ALERT_WINDOW_SECONDS, MITRA_FAILURE_CACHE_KEY, MITRA_FAILURE_UNCOUNTED_STATUSES, MITRA_FLOW_PARAM,
+    MITRA_JWT_LIKE_RE, MITRA_LANGUAGE_PARAM, MITRA_MAX_ERROR_DETAIL_LENGTH, MITRA_REFRESH_TOKEN_PARAM,
+    MITRA_SESSION_PARAM, MITRA_TOKEN_HEADER,
 )
 
 logger = logging.getLogger(LOGGER_NAME)
-
-# Names fixed by Mitra's contract; a change here changes how the token and session are handed over.
-TOKEN_HEADER = 'x-auth-token'
-FLOW_PARAM = 'flow'
-ACCESS_TOKEN_PARAM = 'accToken'
-REFRESH_TOKEN_PARAM = 'refToken'
-LANGUAGE_PARAM = 'preferred_language'
-SESSION_PARAM = 'sessionId'
-DEFAULT_LANGUAGE = 'en'
-
-_MAX_DETAIL_LENGTH = 200
-# Anything shaped like a JWT in Mitra's error text is masked, even when it isn't this request's token.
-_JWT_LIKE = re.compile(r'eyJ[\w%+/=-]*\.[\w%+/=.-]*')
 
 
 class MitraError(Exception):
@@ -108,7 +96,7 @@ def create_session(token, context, language, return_url, mip_id=None):
         'context': context,
         'return_url': return_url,
         'reference_from': settings.MITRA_REFERENCE_FROM,
-        'language': language or DEFAULT_LANGUAGE,
+        'language': language or DEFAULT_LANGUAGE_CODE,
     }
     url = _url(settings.MITRA_API_BASE_URL, settings.MITRA_CREATE_SESSION_API_PATH)
     data, elapsed_ms = _call('POST', url, token, 201, 'create_session', mip_id, json=body)
@@ -139,8 +127,9 @@ def build_redirect_url(token, session, language, refresh_token=None):
     if not session:
         raise ValueError('session is required')
     query = urlencode({
-        FLOW_PARAM: settings.MITRA_FLOW_ROUTE, ACCESS_TOKEN_PARAM: token, REFRESH_TOKEN_PARAM: refresh_token or '',
-        LANGUAGE_PARAM: language or DEFAULT_LANGUAGE, SESSION_PARAM: session,
+        MITRA_FLOW_PARAM: settings.MITRA_FLOW_ROUTE, MITRA_ACCESS_TOKEN_PARAM: token,
+        MITRA_REFRESH_TOKEN_PARAM: refresh_token or '', MITRA_LANGUAGE_PARAM: language or DEFAULT_LANGUAGE_CODE,
+        MITRA_SESSION_PARAM: session,
     })
     return f'{settings.MITRA_FE_BASE_URL.rstrip("/")}/{settings.MITRA_FE_LOGIN_PATH.strip("/")}?{query}'
 
@@ -175,7 +164,7 @@ def _call(method, url, token, expected_status, operation, mip_id=None, session=N
     try:
         response = requests.request(
             method, url, json=json, timeout=timeout or settings.MITRA_TIMEOUT_SECONDS, allow_redirects=False,
-            headers={TOKEN_HEADER: token, 'Accept': 'application/json'},
+            headers={MITRA_TOKEN_HEADER: token, 'Accept': 'application/json'},
         )
     except requests.ConnectTimeout:  # nothing was sent, unlike a read timeout
         _failed(operation, mip_id, session, None, _elapsed_ms(started), MitraConnectionError, ' (ConnectTimeout)')
@@ -272,5 +261,5 @@ def _error_detail(response, token):
         return ''
     for form in {token, quote(token, safe=''), quote_plus(token)}:
         text = text.replace(form, '***')
-    text = _JWT_LIKE.sub('***', text)[:_MAX_DETAIL_LENGTH]
+    text = MITRA_JWT_LIKE_RE.sub('***', text)[:MITRA_MAX_ERROR_DETAIL_LENGTH]
     return f' ({_one_line(text)})'
