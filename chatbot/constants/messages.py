@@ -159,13 +159,13 @@ MIP_MSG_TOOL_NEEDS_USER_REPLY = "Not saved: this needs the user's own confirmati
 MIP_MSG_REPORT_OFFER = 'Would you like to create a celebratory report of your journey?'
 MIP_MSG_REPORT_OFFER_FIRST = ("Would you like to share a few details about your improvement journey? We'll use them "
                               'to create a report that celebrates your efforts and can be shared to showcase your work.')
-# The text above the report button (start_mip_story), one per action; AFTER_DECLINE: §16, a report asked for after
-# the user declined it (the button comes at once).
-MIP_MSG_STORY_LINK_START = 'Great! Tap the button below to start your celebratory report for your improvement plan.'
-MIP_MSG_STORY_LINK_CONTINUE = 'Tap the button below to continue your celebratory report for your improvement plan.'
-MIP_MSG_STORY_LINK_EDIT = 'Tap the button below to make changes to your celebratory report for your improvement plan.'
+# The text above the report link (start_mip_story), one per action; AFTER_DECLINE: §16, a report asked for after
+# the user declined it (the link comes at once).
+MIP_MSG_STORY_LINK_START = 'Great! Tap the link below to start your celebratory report for your improvement plan.'
+MIP_MSG_STORY_LINK_CONTINUE = 'Tap the link below to continue your celebratory report for your improvement plan.'
+MIP_MSG_STORY_LINK_EDIT = 'Tap the link below to make changes to your celebratory report for your improvement plan.'
 MIP_MSG_STORY_LINK_AFTER_DECLINE = ("Of course! Let's create your celebratory report for your improvement plan. "
-                                    'Tap the button below to start.')
+                                    'Tap the link below to start.')
 MIP_MSG_STORY_REPORT_EXISTS = ("You've already created a celebratory report for your improvement plan. Would you "
                                'like to make changes to it?')
 MIP_MSG_STORY_DECLINED = ("That's completely fine. I won't remind you about the celebratory report for this "

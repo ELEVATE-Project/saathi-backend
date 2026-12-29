@@ -806,7 +806,7 @@ MIP_TOOL_RESULT_REPORT_EXISTS = 'report_exists'    # the report is generated: as
 MIP_TOOL_RESULT_REPORT_OFF = 'report_off'          # the report is off for the company (other_params.mip.story_provider)
 MIP_TOOL_RESULT_NOT_COMPLETED = 'not_completed'    # the report needs a completed MIP
 MIP_TOOL_NEXT_STORY_LINK = (
-    "Reply with the message word for word, in the chat's language, as your whole reply: the button Saathi shows "
+    "Reply with the message word for word, in the chat's language, as your whole reply: the link Saathi shows "
     'below it opens the report. Add nothing about how or where the report is made. Then call respond_to_user with '
     'quick_reply_chips [].'
 )
