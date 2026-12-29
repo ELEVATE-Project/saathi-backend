@@ -138,7 +138,7 @@
     offer.
   - **New Saathi bot tool `start_mip_story`:** "Share now", "Continue", "create my report" or "Make changes" give a
     reply with `extra_content.redirect = {mip_id, provider: "MITRA", action}` (+ `mip_ids`). The frontend shows it as
-    a "celebratory report" button, which calls the open-story endpoint above. `action` is `START` (no story, or
+    a "celebratory report" link (inside the message bubble), which calls the open-story endpoint above. `action` is `START` (no story, or
     declined), `CONTINUE` (in progress) or `EDIT` (generated, after the user says yes to "make changes?"). It never
     calls Mitra and never changes the story, except on decline.
   - **Decline:** a clear refusal stores a `DECLINED` story (no provider when it was never opened) and the report
@@ -356,7 +356,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
   (Company bots → the bot → `other_params`). When it is off, the report check-ins of that
   company are held back (they stay due and are sent once it is back on). The open-story endpoint
   reads the same switch (`common.get_story_provider`; off: 409 `STORY_NOT_AVAILABLE`), and so do the
-  report offer at completion and `start_mip_story` (off: no offer and no button; a decline still works), and the
+  report offer at completion and `start_mip_story` (off: no offer and no link; a decline still works), and the
   report sync when a chat loads (off: Mitra isn't called). The report check-ins are sent only when both this
   and `MIP_SEND_STORY_CHECK_INS` are on. **`sync_saathi_bot` sets it back to `MITRA` on every run**,
   so switch it off again after a sync.
