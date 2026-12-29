@@ -343,6 +343,8 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     - `MITRA_SESSION_API_PATH`: optional; empty means `/api/external/chat-session/` (the GET `<path><session>/` that reads a session).
     - `MITRA_FE_LOGIN_PATH`: optional; empty means `/sso-mitra`. An older value such as `/login` must be removed or
       changed: the link no longer carries `sso=` and Mitra's new page is `/sso-mitra`.
+    - `MITRA_TOKEN_HEADER`: optional; empty means `x-auth-token` (the header that carries the user's token on Mitra's
+      API calls).
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
       1 to 300 means 10. Keep it at 20 or less: the user waits for the summary and the PUT in one
       request, and proxies in front of the backend often cut a request at 60 s.
@@ -401,7 +403,7 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     | `MIP_SEND_STORY_CHECK_INS` | `true` on dev and QA (the report offer and reminders need it); production: decide at release |
     | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
     | `MITRA_REFERENCE_FROM` | from the Mitra team; required (without it the report can't be opened, 503) |
-    | `MITRA_CREATE_SESSION_API_PATH`, `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
+    | `MITRA_CREATE_SESSION_API_PATH`, `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TOKEN_HEADER`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
     | `SAATHI_FE_BASE_URL` | the Saathi frontend's address in that environment (https, no trailing `/`) |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)

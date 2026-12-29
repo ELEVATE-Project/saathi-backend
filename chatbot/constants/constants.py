@@ -791,7 +791,6 @@ MITRA_FAILURE_CACHE_KEY = 'mitra:failures'
 MITRA_FAILURE_UNCOUNTED_STATUSES = (403, 404)
 # ── Mitra client (chatbot/services/mip/mitra_client.py) ──────────────────────
 # Names fixed by Mitra's contract; a change here changes how the token and session are handed over.
-MITRA_TOKEN_HEADER = 'x-auth-token'
 MITRA_FLOW_PARAM = 'flow'
 MITRA_ACCESS_TOKEN_PARAM = 'accToken'
 MITRA_REFRESH_TOKEN_PARAM = 'refToken'

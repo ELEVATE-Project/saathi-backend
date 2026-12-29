@@ -11,9 +11,9 @@ Every Mitra call goes through this module:
   for the user.
 - require_configured(token): raises MitraNotConfigured unless all three calls above could be made.
 
-`token` is the user's own login token: it goes to Mitra as the x-auth-token header and, in the redirect URL, as the
+`token` is the user's own login token: it goes to Mitra in the MITRA_TOKEN_HEADER header and, in the redirect URL, as the
 accToken query parameter next to the refresh token (refToken). Neither is ever logged, and neither is the redirect URL
-that carries them. Hosts, paths, flow route and timeout come from the MITRA_* settings.
+that carries them. Hosts, paths, token header, flow route and timeout come from the MITRA_* settings.
 
 Each call that reaches Mitra writes one log line: `[mitra] <operation> mip=<id> session=<id> status=<code> ms=<n> ok`
 (INFO) or `... failed <MitraError class> (<Mitra's message>)` (WARNING). `mip_id` is only for that line. Failures are
@@ -34,7 +34,7 @@ from chatbot.constants.constants import (
     DEFAULT_LANGUAGE_CODE, LOGGER_NAME, MITRA_ACCESS_TOKEN_PARAM, MITRA_FAILURE_ALERT_COUNT,
     MITRA_FAILURE_ALERT_WINDOW_SECONDS, MITRA_FAILURE_CACHE_KEY, MITRA_FAILURE_UNCOUNTED_STATUSES, MITRA_FLOW_PARAM,
     MITRA_JWT_LIKE_RE, MITRA_LANGUAGE_PARAM, MITRA_MAX_ERROR_DETAIL_LENGTH, MITRA_REFRESH_TOKEN_PARAM,
-    MITRA_SESSION_PARAM, MITRA_TOKEN_HEADER,
+    MITRA_SESSION_PARAM,
 )
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -157,14 +157,14 @@ def _call(method, url, token, expected_status, operation, mip_id=None, session=N
     """One request to Mitra: (the parsed JSON object, elapsed ms), or a MitraError. A failure is logged and counted
     here; the caller logs the success (create_session only knows the session id once it has read the answer).
     `timeout` in seconds (for the connect and for the answer each); None or 0 means MITRA_TIMEOUT_SECONDS.
-    Redirects are not followed, since requests would carry the x-auth-token header to whatever host a
+    Redirects are not followed, since requests would carry the token header to whatever host a
     redirect names."""
     label = f'[mitra] {operation}' + (f' {_one_line(session)}' if session else '')
     started = time.monotonic()
     try:
         response = requests.request(
             method, url, json=json, timeout=timeout or settings.MITRA_TIMEOUT_SECONDS, allow_redirects=False,
-            headers={MITRA_TOKEN_HEADER: token, 'Accept': 'application/json'},
+            headers={settings.MITRA_TOKEN_HEADER: token, 'Accept': 'application/json'},
         )
     except requests.ConnectTimeout:  # nothing was sent, unlike a read timeout
         _failed(operation, mip_id, session, None, _elapsed_ms(started), MitraConnectionError, ' (ConnectTimeout)')
