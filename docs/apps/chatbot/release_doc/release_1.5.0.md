@@ -181,7 +181,7 @@
   not repeated; nothing is written to `MipStory`, so the "continue" reminder clock is not restarted). They are
   translated into the chat language, and carry `extra_content {mip_ids, mip_report_status {mip_id, line}}` with
   `line` `ANSWERS_SAVED` or `BEING_PREPARED`. While a report is `BEING_PREPARED`, the open chat asks for its history
-  again, at least 12 s apart and for about 2 minutes, so the card appears without a reload:
+  again up to 3 times in about 1 minute (at least 12 s apart), so the card appears without a reload:
   - "Your answers are saved. You can continue your celebratory report for your improvement plan whenever you like."
     when Mitra's `session_status` is IN_PROGRESS, PAUSED or RESUME and the story isn't final. Nothing for STARTED
     or a null status.
