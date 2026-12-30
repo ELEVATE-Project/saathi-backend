@@ -20,6 +20,12 @@ from socket import gethostname
 
 load_dotenv()
 
+# External services' endpoint paths, exposed as settings. Keep this import below load_dotenv(): the module reads
+# the env when it is imported, so above it a path set only in .env would be missed and its default used.
+from chatbot.constants.external_endpoints import (  # noqa: E402
+    MITRA_CREATE_SESSION_API_PATH, MITRA_FE_LOGIN_PATH, MITRA_SESSION_API_PATH,  # noqa: F401
+)
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CODE_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -365,6 +371,27 @@ MIP_DEFAULT_MAX_PER_CHAT = max(int((os.getenv('MIP_DEFAULT_MAX_PER_CHAT') or '')
 # REPORT_CONTINUE (chatbot/services/mip/due_check_ins.py). Off until the story work handles their
 # "Share now" / "Later" / "Continue" replies; they stay due meanwhile and are sent once it is on.
 MIP_SEND_STORY_CHECK_INS = (os.getenv('MIP_SEND_STORY_CHECK_INS') or 'false').strip().lower() == 'true'
+
+# Mitra, which writes the celebratory report (chatbot/services/mip/mitra_client.py, which also joins hosts
+# and paths whatever their slashes). Its endpoint paths are imported above
+# from chatbot/constants/external_endpoints.py.
+# The timeout is 10s when empty or not a number from 1 to 300.
+MITRA_API_BASE_URL = (os.getenv('MITRA_API_BASE_URL') or '').strip()
+MITRA_FE_BASE_URL = (os.getenv('MITRA_FE_BASE_URL') or '').strip()
+MITRA_FLOW_ROUTE = (os.getenv('MITRA_FLOW_ROUTE') or '').strip()
+# Sent as `reference_from` in the create-session call: the value Mitra gave Saathi (e.g. SAATHI).
+MITRA_REFERENCE_FROM = (os.getenv('MITRA_REFERENCE_FROM') or '').strip()
+# The request header that carries the user's token on Mitra's API calls; a rename on Mitra's side is an env change.
+MITRA_TOKEN_HEADER = (os.getenv('MITRA_TOKEN_HEADER') or '').strip() or 'x-auth-token'
+try:
+    MITRA_TIMEOUT_SECONDS = float((os.getenv('MITRA_TIMEOUT_SECONDS') or '').strip() or 10)
+except ValueError:
+    MITRA_TIMEOUT_SECONDS = 10.0
+if not 1 <= MITRA_TIMEOUT_SECONDS <= 300:  # also catches nan and inf
+    MITRA_TIMEOUT_SECONDS = 10.0
+# The Saathi frontend's address, e.g. https://saathi.example.org: the report's return_url sends the user back
+# to <SAATHI_FE_BASE_URL>/common-chat/<session>. Empty: the report can't be opened (open-story returns 503).
+SAATHI_FE_BASE_URL = (os.getenv('SAATHI_FE_BASE_URL') or '').strip().rstrip('/')
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Your Project API',

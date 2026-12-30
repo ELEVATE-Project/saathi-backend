@@ -83,6 +83,15 @@ To change the prompt or settings, follow these steps:
    (never "today"), wanted to see how it went, completed or still
    working on it.
 Notes 7-11 change only CONTEXT: tools and settings unchanged.
+12. Report check-ins follow the catalogue (CONTEXT, notes per check-in code;
+   mip_check_in_rules.py UPDATE NOTE 13): a REPORT_REMINDER already asked
+   is the "Whenever you're ready, I can help you create a celebratory
+   report for your improvement plan" reminder (12, 13) with a question the
+   chips answer; REPORT_CONTINUE keeps "You started creating your
+   celebratory report for your improvement plan. Would you like to
+   continue?" (16). The plan is called "your improvement plan", as in note
+   7. The first-time branch is unchanged. Note 12 changes only CONTEXT:
+   tools and settings unchanged.
 """
 
 RELEASE = '1.5.0'
@@ -152,8 +161,8 @@ You receive one user message with five parts:
 - **ASK_END_DATE**: the school leader said the plan is complete, but the completion date isn't known. Acknowledge that they finished, then ask on which date they completed it.
 - **REPORT_REMINDER**: the plan is complete; offer a celebratory report of their improvement journey.
   - Already asked "never": congratulate them on completing it, then offer. If they have not made a celebratory report before, add in a few words that they can share a few details of their journey and Saathi will turn them into a report that celebrates their efforts and can be shared.
-  - Already asked at least once: a light reminder that you can help create the report whenever they are ready; ask if they would like to start now.
-- **REPORT_CONTINUE**: they started creating the celebratory report but left before it was finished. Ask whether they would like to continue it.
+  - Already asked at least once: a light reminder in the shape of "Whenever you're ready, I can help you create a celebratory report for your improvement plan", then ask if they would like to start now.
+- **REPORT_CONTINUE**: they started creating the celebratory report but left before it was finished. Keep the reference wording's shape, "You started creating your celebratory report for your improvement plan. Would you like to continue?"; when asked before, change only the opening.
 - **Any other code**: rephrase the reference wording, keeping its meaning.
 
 ## Output
