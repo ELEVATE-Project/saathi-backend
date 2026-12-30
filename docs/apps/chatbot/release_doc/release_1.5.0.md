@@ -349,8 +349,11 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     - `MITRA_TIMEOUT_SECONDS`: optional; seconds to wait for Mitra; empty, not a number, or outside
       1 to 300 means 10. Keep it at 20 or less: the user waits for the summary and the PUT in one
       request, and proxies in front of the backend often cut a request at 60 s.
-  - `SAATHI_FE_BASE_URL`: the Saathi frontend's address (e.g. `https://saathi.example.org`). Mitra sends the
-    user back to `<SAATHI_FE_BASE_URL>/common-chat/<session>`. Empty means the report can't be opened (503).
+  - `SAATHI_FE_BASE_URL`: the default Saathi frontend address (e.g. `https://saathi.example.org`). Mitra sends the
+    user back to `<address>/common-chat/<session>`. Several frontend domains can share this backend, so the address is
+    the domain the user is on (the request's `Origin`) when it is in `CORS_ALLOWED_ORIGINS`, and this default otherwise.
+    With neither, the report can't be opened (503). Mitra gets the address when its session is created, so a report
+    opened again from another domain still returns to the first one.
 - **Report switch (per company, no deploy)**: `CompanyBot.other_params.mip.story_provider`.
   `MITRA` (any case) means the report is on for that company; empty or missing means off. A value
   that is not a provider also means off, with a warning in the log. Change it in Django admin
@@ -405,7 +408,8 @@ Additive only: no data migration. Rollback: `migrate chatbot 0111_mip_company_ba
     | `MITRA_API_BASE_URL`, `MITRA_FE_BASE_URL`, `MITRA_FLOW_ROUTE` | per environment, from the Mitra team |
     | `MITRA_REFERENCE_FROM` | from the Mitra team; required (without it the report can't be opened, 503) |
     | `MITRA_CREATE_SESSION_API_PATH`, `MITRA_SESSION_API_PATH`, `MITRA_FE_LOGIN_PATH`, `MITRA_TOKEN_HEADER`, `MITRA_TIMEOUT_SECONDS` | optional; leave empty for the defaults |
-    | `SAATHI_FE_BASE_URL` | the Saathi frontend's address in that environment (https, no trailing `/`) |
+    | `SAATHI_FE_BASE_URL` | the default Saathi frontend's address in that environment (https, no trailing `/`) |
+    | `CORS_ALLOWED_ORIGINS` (existing key) | check that it lists **every** tenant's frontend domain, also one that shares its host with the backend: `https://domain`, comma-separated, no spaces, no trailing `/`. Users on a domain that is missing return from Mitra to `SAATHI_FE_BASE_URL` |
 
     Keep every other key as it is. After the deploy, [deploy step 3](#deploy-steps)
     checks that the value reached `.env`.
