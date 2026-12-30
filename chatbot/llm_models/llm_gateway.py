@@ -291,10 +291,10 @@ def build_call_metadata(
 
 def call_llm_gateway(
     messages: list, provider: str, model: str, params: dict = None, tools: list = None,
-    tool_choice=None, metadata: dict = None,
+    tool_choice=None, metadata: dict = None, timeout: float = 120,
 ) -> dict | None:
     """
-    POST to /v1/chat/ on the LLM gateway service.
+    POST to /v1/chat/ on the LLM gateway service. `timeout` is the HTTP timeout in seconds.
     """
     url = f"{_BASE_URL.rstrip('/')}/v1/chat/"
     headers = {
@@ -326,7 +326,7 @@ def call_llm_gateway(
         payload['metadata'] = metadata
 
     try:
-        response = requests.post(url, headers=headers, json=payload, timeout=120)
+        response = requests.post(url, headers=headers, json=payload, timeout=timeout)
         response.raise_for_status()
         return response.json()
     except requests.exceptions.Timeout:

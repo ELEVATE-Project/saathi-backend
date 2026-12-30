@@ -110,6 +110,15 @@ an existing row inactive (never deletes it) and never creates one.
     END has the user's wording ("Hey! ... since the planned date has
     passed ..."); ASK_START_DATE has no opener. Chips, schedule, priority,
     day_offsets and is_active unchanged.
+13. Report texts (message_template only): REPORT_REMINDER "Congratulations on
+    completing your improvement plan! Would you like to create a celebratory
+    report of your journey?" and REPORT_CONTINUE "You started creating your
+    celebratory report for your improvement plan. Would you like to
+    continue?" (catalogue 12 and 16, worded as note 12). Chips, weekly
+    schedule and priority unchanged. Both stay weekly (note 4; the "daily"
+    in note 3 is the earlier setting). The catalogue's "2 days, then weekly
+    for 2 weeks, then stop" is not used; QA can set any cadence in admin
+    (MIP check-in rules) until the next sync_saathi_bot.py --apply.
 """
 
 FLOW_ROUTE = 'saathi'

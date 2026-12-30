@@ -22,6 +22,7 @@ from chatbot.serializer.base_serializer import ChatSessionSerializer
 from chatbot.services.chat_bot_access import chat_bots
 from chatbot.services.mip.due_check_ins import chat_was_quiet, has_due_check_in, send_due_check_ins
 from chatbot.services.mip.indicator import annotate_mip_tag
+from chatbot.services.mip.story_sync import sync_chat_stories
 from chatbot.serializer.company_serializer import (
     CompanyBotSerializer, BotVernacularSerializer,
     FlowLanguagesSerializer, FlowConnectionInfoSerializer
@@ -71,19 +72,19 @@ class OwnedChatMixin(OwnerOnlyMixin):
 
 class ChatHistoryPagination(LimitOffsetPagination):
     """
-    The chat-history pages, with two changes for older frontends (requests without ?mip_check_ins=socket).
-    Those frontends read only the page they get. CompanyChatListCreateView.list sets the two flags:
-    - newest_history_page: a plain ?session= load (no limit, no offset) gets the chat's newest rows, still
-      oldest first, instead of its oldest ones. A check-in that load sends is the newest row, so it is shown.
-    - legacy_history_load: a page that starts inside the first `limit` rows links `previous` to exactly the
-      rows before it (limit=<offset>), so paging back never repeats a row. DRF's own link asks for the first
-      `limit` rows.
-    The current frontend's requests keep DRF's behaviour.
+    The chat-history pages, with two changes. Frontends read only the page they get.
+    - newest_history_page (set by CompanyChatListCreateView.list): a plain ?session= load (no limit, no offset),
+      from any frontend, gets the chat's newest rows, still oldest first, instead of its oldest ones. A check-in,
+      report card or "report updated" line that load saves is among the newest rows, so it is shown, also in a
+      chat of more than `limit` rows.
+    - A page that starts inside the first `limit` rows links `previous` to exactly the rows before it
+      (limit=<offset>), so paging back from the newest page never repeats a row. DRF's own link asks for the
+      first `limit` rows.
+    A request with a limit or an offset gets the same rows as with DRF.
     """
 
     def paginate_queryset(self, queryset, request, view=None):
         self.newest_page = getattr(view, 'newest_history_page', False)
-        self.exact_previous = getattr(view, 'legacy_history_load', False)
         return super().paginate_queryset(queryset, request, view)
 
     def get_offset(self, request):
@@ -92,7 +93,7 @@ class ChatHistoryPagination(LimitOffsetPagination):
         return super().get_offset(request)
 
     def get_previous_link(self):
-        if self.exact_previous and 0 < self.offset < self.limit:
+        if 0 < self.offset < self.limit:
             url = replace_query_param(self.request.build_absolute_uri(), self.limit_query_param, self.offset)
             return remove_query_param(url, self.offset_query_param)
         return super().get_previous_link()
@@ -103,23 +104,24 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
     pagination_class = ChatHistoryPagination
     filter_backends = [django_filters.rest_framework.DjangoFilterBackend]
     filterset_fields = ['message', 'sender', 'receiver', 'session', 'status']
-    # Set by list() for older frontends; read by ChatHistoryPagination.
-    legacy_history_load = False
+    # Set by list(); read by ChatHistoryPagination.
     newest_history_page = False
 
     def get_queryset(self):
         return super().get_queryset().order_by('created_at')
 
     def list(self, request, *args, **kwargs):
+        # The report sync comes first, so its card and the check-in decision below see the synced report.
+        self._sync_mip_stories(request)
+        # Frontends read only the page they get. A plain ?session= load gets the chat's newest page, so a report
+        # card or check-in saved by this request is on the page it returns, however long the chat is.
+        self.newest_history_page = self._plain_session_load(request)
         if request.query_params.get(CHAT_HISTORY_CHECK_INS_PARAM) == CHAT_HISTORY_CHECK_INS_SOCKET:
             response = super().list(request, *args, **kwargs)
             if isinstance(response.data, dict):
                 response.data.update(self._check_in_hint(request))
             return response
-        # Older frontends read only the page they get. A plain ?session= load gets the chat's newest page, and
-        # only that load sends due check-ins, so a check-in it saves is always on the page it returns.
-        self.legacy_history_load = True
-        self.newest_history_page = self._plain_session_load(request)
+        # Older frontends: only the plain load sends due check-ins, so a check-in it saves is on its page.
         if self.newest_history_page:
             self._send_due_mip_check_ins(request)
         return super().list(request, *args, **kwargs)
@@ -160,6 +162,23 @@ class CompanyChatListCreateView(OwnedChatMixin, generics.ListAPIView):
             logger.exception('[mip] checking for due check-ins in chat %s failed while loading its history',
                              session_id)
         return hint
+
+    def _sync_mip_stories(self, request):
+        """
+        When the frontend loads a chat's history (first page, either branch of list), bring the chat's celebratory
+        reports up to date with Mitra first (services/mip/story_sync.sync_chat_stories), with the caller's login
+        token: Mitra never calls Saathi, and only a request of the user carries their token. A new report card or
+        "updated" line is then on the page returned, and a finished report has no reminder due. Only for the
+        caller's own chat; a slow or failing Mitra, or any error here, never stops the history from loading.
+        """
+        session_id = self._first_page_session(request)
+        if not session_id:
+            return
+        try:
+            if self.owned_sessions().filter(session=session_id).exists():
+                sync_chat_stories(session_id, request.user.user_id, request.auth)
+        except Exception:
+            logger.exception('[mip] syncing the reports of chat %s failed while loading its history', session_id)
 
     def _send_due_mip_check_ins(self, request):
         """

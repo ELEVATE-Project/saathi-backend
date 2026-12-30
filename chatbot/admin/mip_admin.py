@@ -20,6 +20,7 @@ History column. Superusers see every row; a moderator sees only their company's 
 (Mip.company), like the other admin screens, History pages included; any other staff user
 sees none.
 """
+import json
 import string
 
 from django import forms
@@ -41,7 +42,7 @@ from chatbot.constants.constants import (
     ADMIN_SAFE_LINK_PREFIXES, MIP_ADMIN_EXPORT_FILENAME, MIP_FILE_DOCX, MIP_FILE_PDF, MIP_HISTORY_REASON_ADMIN_ADDED,
     MIP_HISTORY_REASON_ADMIN_EDITED, MIP_NEXT_CHECK_IN_FIELDS, MIP_RULE_PLACEHOLDER_END_DATE,
     MIP_RULE_PLACEHOLDER_START_DATE, MIP_RULE_PLACEHOLDER_TITLE, MIP_SCHEDULE_INPUT_FIELDS, MIP_STEP_ACTION,
-    MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE, MIP_STORY_ELEMENT_TEXT,
+    MIP_STEP_STATUS, MIP_STEP_WEEK, MIP_STORY_ELEMENT_SOURCE, MIP_STORY_ELEMENT_TEXT, MIP_STORY_FILE_SOURCE_UPDATED_AT,
 )
 from chatbot.constants.messages import (
     ADMIN_MSG_MIP_FILE_NOT_GENERATED, ADMIN_MSG_MIP_RULE_BROKEN_PLACEHOLDER, ADMIN_MSG_MIP_RULE_CHIPS,
@@ -84,12 +85,14 @@ def _admin_link(obj, label=None):
 def _file_links(files):
     """
     {"pdf": url, "docx": url} as links; an empty value (a file not rendered yet) is shown as "not generated",
-    and a value that isn't an http(s) URL as text.
+    and a value that isn't an http(s) URL as text. A report's Mitra time stamp (MipStory.files) isn't a file: left out.
     """
     if not isinstance(files, dict) or not files:
         return None
     parts = []
     for name, url in files.items():
+        if name == MIP_STORY_FILE_SOURCE_UPDATED_AT:
+            continue
         if isinstance(url, str) and url.startswith(ADMIN_SAFE_LINK_PREFIXES):
             parts.append(format_html('<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>',
                                      url, str(name).upper()))
@@ -313,6 +316,14 @@ class MipStoryDisplayMixin:
     def report_files(self, obj):
         return _file_links(obj.files)
 
+    @admin.display(description='Summary sent to Mitra')
+    def generated_summary_view(self, obj):
+        # The tracking_summary pushed in the POST, as pretty JSON.
+        if not obj.generated_summary:
+            return None
+        return format_html('<pre class="mb-0">{}</pre>',
+                           json.dumps(obj.generated_summary, indent=2, ensure_ascii=False))
+
 
 # ── MIP page sections ────────────────────────────────────────────────────────
 class _MipSectionInline(ReadOnlyAdminMixin, admin.StackedInline):
@@ -336,11 +347,13 @@ class MipDetailsInline(MipDetailsDisplayMixin, _MipSectionInline):
 # Story fields: rendered for viewers; for editors (superusers) raw JSON boxes, each followed
 # by its rendered preview of the saved value.
 _STORY_VIEW_FIELDS = ('status', 'provider', 'external_session_id', 'language', 'captured_elements_view',
-                      'story_text', 'report_files', 'generated_at', 'created_at', 'updated_at')
+                      'story_text', 'report_files', 'generated_at', 'generated_summary_view', 'created_at',
+                      'updated_at')
 _STORY_EDIT_FIELDS = ('status', 'provider', 'external_session_id', 'language', 'captured_elements',
                       'captured_elements_preview', 'story_text', 'files', 'report_files', 'generated_at',
-                      'created_at', 'updated_at')
-_STORY_LOCKED_FIELDS = ('captured_elements_preview', 'report_files', 'created_at', 'updated_at')
+                      'generated_summary_view', 'created_at', 'updated_at')
+_STORY_LOCKED_FIELDS = ('captured_elements_preview', 'report_files', 'generated_summary_view', 'created_at',
+                        'updated_at')
 
 
 class MipStoryInline(EditFieldsMixin, SuperuserEditMixin, MipStoryDisplayMixin, _MipSectionInline):
@@ -408,7 +421,7 @@ class MipAdmin(MipCompanyScopeMixin, SuperuserEditMixin, HistoryLinkColumnMixin,
         'story_status': lambda mip: _related(mip, 'story', 'status') or '',
         'story_provider': lambda mip: _related(mip, 'story', 'provider') or '',
         'story_generated_at': lambda mip: _naive_local(_related(mip, 'story', 'generated_at')),
-        'story_pdf': lambda mip: (_related(mip, 'story', 'files') or {}).get(MIP_FILE_PDF, ''),
+        'story_pdf': lambda mip: (_related(mip, 'story', 'files') or {}).get(MIP_FILE_PDF) or '',
     }
 
     def get_queryset(self, request):
