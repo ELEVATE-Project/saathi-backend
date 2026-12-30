@@ -745,8 +745,8 @@ MIP_REPORT_MIP_ID_KEY = 'mip_id'
 # the card (no mip_report), and the plan's file name is never taken from it.
 MIP_REPORT_UPDATE_KEY = 'mip_report_update'
 # extra_content of the status lines the sync posts before the report card exists: {mip_ids, mip_report_status:
-# {mip_id, line}}. `line` is what was said, so the next sync posts a line only when the state changed. Plain messages:
-# the frontend needs nothing for them.
+# {mip_id, line}}. `line` is what was said, so the next sync posts a line only when the state changed. The frontend
+# reads BEING_PREPARED (src/constants/dynamic-chat.js) to ask again until the card is there: keep the value the same.
 MIP_REPORT_STATUS_KEY = 'mip_report_status'
 MIP_REPORT_STATUS_LINE_KEY = 'line'
 MIP_REPORT_LINE_ANSWERS_SAVED = 'ANSWERS_SAVED'    # the user left Mitra with answers saved (story 2107)
