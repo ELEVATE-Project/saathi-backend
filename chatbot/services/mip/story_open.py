@@ -1,7 +1,7 @@
 """
 Opening the celebratory report of a MIP: POST /api/mip/<id>/story/open/ (chatbot/views/mip_views.py).
 
-open_story(mip_id, profile, token, refresh_token) makes the user's Mitra session the first time and reuses it after
+open_story(mip_id, profile, token, refresh_token, origin) makes the user's Mitra session the first time and reuses it after
 that, then returns a fresh Mitra login URL (/sso-mitra) for it. The URL is built at every tap and never stored, because
 it carries the user's own login tokens (accToken, refToken); that is why the chat link keeps working for weeks.
 
@@ -25,6 +25,8 @@ How it behaves:
 - The refresh token comes from the caller (the X-refresh-token header) and is only put in the URL. A missing one
   doesn't stop the report: the URL then has an empty refToken and Mitra sends the user back if it can't log them in.
 - preferred_language in the URL is the language stored on the story (what create-session was sent), so the two match.
+- return_url (where Mitra sends the user back) is on the Saathi domain the user is on, since several frontend domains
+  share this backend: _return_base_url. Mitra gets it only when the session is made, so a reused session keeps its first one.
 - Never logged: the tokens and the URL.
 """
 import logging
@@ -63,9 +65,9 @@ class StoryOpenResult(NamedTuple):
     code: str | None = None   # a MIP_STORY_OPEN_* error code when there is no url
 
 
-def open_story(mip_id, profile, token, refresh_token=None):
+def open_story(mip_id, profile, token, refresh_token=None, origin=None):
     """The Mitra URL for `profile`'s report on MIP `mip_id`, or an error code. `token` is the caller's login token,
-    `refresh_token` their refresh token (None or empty is allowed)."""
+    `refresh_token` their refresh token (None or empty is allowed), `origin` the request's Origin header."""
     started = time.monotonic()
     # Ownership is checked before the lock, so a caller can't make the owner's tap wait.
     mip = Mip.objects.select_related('chat_session').filter(pk=mip_id).first()
@@ -75,7 +77,7 @@ def open_story(mip_id, profile, token, refresh_token=None):
     usage = []
     try:
         with transaction.atomic():
-            session, language, outcome = _open_locked(mip_id, profile, token, usage)
+            session, language, outcome = _open_locked(mip_id, profile, token, usage, origin)
     except MitraError as error:
         # Raised inside the atomic block, so everything was rolled back.
         logger.warning('[mip] MIP %s: report not opened, nothing saved (%s, Mitra status %s)',
@@ -95,7 +97,7 @@ def open_story(mip_id, profile, token, refresh_token=None):
     return StoryOpenResult(url=url)
 
 
-def _open_locked(mip_id, profile, token, usage):
+def _open_locked(mip_id, profile, token, usage, origin):
     """(Mitra session id, its language, 'created' / 'reused' / 'reopened'), or (None, None, error code). Runs in the
     transaction."""
     mip = locked_mip(mip_id)
@@ -112,15 +114,24 @@ def _open_locked(mip_id, profile, token, usage):
         return None, None, _refused(MIP_STORY_OPEN_NOT_AVAILABLE, mip_id, 'generated report has no session').code
 
     # Before any write, summary or PUT, so missing config costs nothing and changes nothing.
-    if not settings.SAATHI_FE_BASE_URL:
+    return_base_url = _return_base_url(origin)
+    if not return_base_url:
         raise MitraNotConfigured('SAATHI_FE_BASE_URL is empty, so there is no return_url')
     require_configured(token)
 
     if story is not None and story.external_session_id:
         # The stored language is what the session was made with; a row without one falls back to the chat's.
         return story.external_session_id, story.language or story_language(mip), _reopen(mip, story)
-    session, language = _create(mip, story, provider, token, usage)
+    session, language = _create(mip, story, provider, token, usage, return_base_url)
     return session, language, 'created'
+
+
+def _return_base_url(origin):
+    """The Saathi address Mitra sends the user back to: the caller's own domain if it is a known frontend, else the
+    default. An empty origin is never looked up: an empty CORS_ALLOWED_ORIGINS env is [''], which would match it."""
+    if origin and origin in settings.CORS_ALLOWED_ORIGINS:
+        return origin
+    return settings.SAATHI_FE_BASE_URL
 
 
 def _story(mip):
@@ -143,9 +154,9 @@ def _reopen(mip, story):
     return 'reopened'
 
 
-def _create(mip, story, provider, token, usage):
+def _create(mip, story, provider, token, usage, return_base_url):
     """Build the context, PUT it to Mitra and save the story; returns the new session id and its language."""
-    return_url = f'{settings.SAATHI_FE_BASE_URL}/common-chat/{mip.chat_session.session}'
+    return_url = f'{return_base_url}/common-chat/{mip.chat_session.session}'
     language = story_language(mip)
     context = build_story_context(mip, usage_responses=usage)
     session = create_session(token, context, language, return_url, mip_id=mip.pk)

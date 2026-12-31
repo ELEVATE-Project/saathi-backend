@@ -38,7 +38,8 @@ sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the c
   and the story isn't final, or the story is final but has no PDF yet. One chat message per change of state
   (extra_content.mip_report_status.line is compared with the newest one of the MIP); nothing for STARTED or a null
   status, a declined report, an error, or once the card has a PDF. The MipStory row is not written, so the
-  REPORT_CONTINUE clock (its updated_at) is not restarted. Plain messages: the frontend needs nothing for them.
+  REPORT_CONTINUE clock (its updated_at) is not restarted. Plain messages; while the line
+  is BEING_PREPARED the frontend loads the history again for a while, so the card appears by itself.
 - Mitra is called outside any lock, and the card's text is translated before the lock as well; the Mip row lock
   (common.locked_mip, as every MipStory writer takes) is held only for the writes. Everything is decided again on
   the locked rows: if they changed meanwhile, nothing is written.
