@@ -166,6 +166,8 @@ MIP_MSG_STORY_LINK_CONTINUE = 'Tap the link below to continue your celebratory r
 MIP_MSG_STORY_LINK_EDIT = 'Tap the link below to make changes to your celebratory report for your improvement plan.'
 MIP_MSG_STORY_LINK_AFTER_DECLINE = ("Of course! Let's create your celebratory report for your improvement plan. "
                                     'Tap the link below to start.')
+MIP_MSG_STORY_DOWNLOAD = ('Your celebratory report for your improvement plan is ready. You can download it '
+                          'below.')
 MIP_MSG_STORY_REPORT_EXISTS = ("You've already created a celebratory report for your improvement plan. Would you "
                                'like to make changes to it?')
 MIP_MSG_STORY_DECLINED = ("That's completely fine. I won't remind you about the celebratory report for this "

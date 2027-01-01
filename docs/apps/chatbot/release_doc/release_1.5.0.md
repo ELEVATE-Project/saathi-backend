@@ -149,14 +149,17 @@
   Saathi reads the user's Mitra session (Mitra's `GET`, with the user's own login token) whenever the user loads a
   chat's history: `GET /api/companychat/?session=…`, first page, the caller's own chat, both with and without
   `mip_check_ins=socket`. The sync runs before the page and the check-in answer are read, so:
-  - A finished report (`story.stage` COMPLETED) makes the `MipStory` `GENERATED` with its text, files and language,
+  - A finished report (`story.stage` COMPLETED) makes the `MipStory` `GENERATED` with its text and files,
     and the report reminders stop (`mip_check_in_due` is false in that same answer).
   - Once the report has a PDF, one report card is posted in the chat: a bot message with
     `extra_content.download {pdf_url, docx_url?, file_name}`, `mip_ids`, `mip_report {mip_id}` and `mip_indicator`.
     It is on the page a plain load returns (the newest messages, however long the chat is), and
     `latest_message_id` points at it.
-  - An edit in Mitra (a newer `story.updated_at`, or a new PDF) replaces the saved text and files; when the links
-    change, the card is updated in place and one "report updated" message follows it.
+  - An edit in Mitra (a newer `story.updated_at`, or a new PDF) replaces the saved text and files, and one
+    "report updated" message follows the card, even when Mitra keeps the same PDF link; new links also update the card
+    in place. The report link keeps the language the session was created with, not the one Mitra returns.
+  - Asking in the chat to download the finished report posts its files again below the reply
+    (`start_mip_story` with `download: true`, `extra_content.mip_report_download`).
   - Only COMPLETED MIPs whose story has a Mitra session, and only while the company's report switch is on. A chat
     without one costs two small database queries (ownership and the MIP lookup) and no Mitra call.
   - Not while the chat's newest message is under 5 s old: that load is the frontend's reload right after a reply,

@@ -284,6 +284,7 @@ MIP_TOOL_ARG_KNOWN_DETAILS = 'known_details'            # suggest_new_chat: deta
 MIP_TOOL_ARG_CHANGE_CHOICE = 'change_choice'            # set_mip_start_date: keep or change a saved start date
 MIP_TOOL_ARG_DECLINE = 'decline'                        # start_mip_story: the user clearly refused the report
 MIP_TOOL_ARG_MAKE_CHANGES = 'make_changes'              # start_mip_story: yes to "make changes?" on a generated report
+MIP_TOOL_ARG_DOWNLOAD = 'download'                      # start_mip_story: the user asks for the finished report's file
 MIP_START_DATE_CHOICE_KEEP = 'keep'                     # the user chose "Keep it"
 MIP_START_DATE_CHOICE_CHANGE = 'change'                 # the user chose "Change it" (or said they want to change it)
 # Chips of the question asked when a new date is given while a start date is saved (written in English, translated).
@@ -744,6 +745,7 @@ MIP_REPORT_MIP_ID_KEY = 'mip_id'
 # mip_report_update: {mip_id}}. It repeats the new downloads, so they are at the bottom of a long chat; it is not
 # the card (no mip_report), and the plan's file name is never taken from it.
 MIP_REPORT_UPDATE_KEY = 'mip_report_update'
+MIP_REPORT_DOWNLOAD_KEY = 'mip_report_download'  # a reply that gives the report's files again, when asked
 # extra_content of the status lines the sync posts before the report card exists: {mip_ids, mip_report_status:
 # {mip_id, line}}. `line` is what was said, so the next sync posts a line only when the state changed. The frontend
 # reads BEING_PREPARED (src/constants/dynamic-chat.js) to ask again until the card is there: keep the value the same.
@@ -803,6 +805,8 @@ MITRA_JWT_LIKE_RE = re.compile(r'eyJ[\w%+/=-]*\.[\w%+/=.-]*')
 MIP_TOOL_RESULT_LINK = 'link'                      # the reply carries the report button
 MIP_TOOL_RESULT_DECLINED = 'declined'              # saved: no more report reminders for this MIP
 MIP_TOOL_RESULT_REPORT_EXISTS = 'report_exists'    # the report is generated: ask whether to make changes
+MIP_TOOL_RESULT_REPORT_DOWNLOAD = 'report_download'  # the downloads of the finished report follow the reply
+MIP_TOOL_RESULT_REPORT_PREPARING = 'report_preparing'  # the report is final but has no PDF yet
 MIP_TOOL_RESULT_REPORT_OFF = 'report_off'          # the report is off for the company (other_params.mip.story_provider)
 MIP_TOOL_RESULT_NOT_COMPLETED = 'not_completed'    # the report needs a completed MIP
 MIP_TOOL_NEXT_STORY_LINK = (
@@ -814,6 +818,11 @@ MIP_TOOL_NEXT_STORY_DECLINED = (
     "Saved: Saathi won't remind the user about this MIP's report any more. Reply with the message word for word, in "
     "the chat's language. Then call respond_to_user with quick_reply_chips []."
 )
+MIP_TOOL_NEXT_STORY_DOWNLOAD = (
+    "Reply with the message word for word, in the chat's language, as your whole reply: Saathi shows the download "
+    'below it. Never write a link or a file name.'
+)
+MIP_TOOL_NEXT_STORY_PREPARING = "Nothing to download yet. Reply with the message word for word, in the chat's language."
 MIP_TOOL_NEXT_STORY_REPORT_EXISTS = (
     "Nothing changed: the report is already made. Reply with the message word for word, in the chat's language; "
     f'Saathi adds the chips "{MIP_STORY_CHIP_MAKE_CHANGES}" and "{MIP_STORY_CHIP_NO_THANKS}". If the user then '

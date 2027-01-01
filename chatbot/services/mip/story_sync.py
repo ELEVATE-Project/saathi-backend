@@ -22,17 +22,19 @@ sync_story(mip_id, profile, token) reads Mitra and brings the MipStory and the c
   same way, if Mitra ever sends one. The root URL is skipped when it is story material too (Mitra picks the newest
   PDF of any kind for it). Only http(s) URLs are used. session_status is passed back as Mitra sent it.
 - A final story makes the MipStory GENERATED (also from DECLINED: the report exists, so it is shown), with its text,
-  files {pdf, docx, source_updated_at} and language. The check-in engine then has nothing to ask (its report phase
-  follows MipStory.status), so the reminders stop. pdf and docx can be empty: a final story may have no PDF yet.
+  files {pdf, docx, source_updated_at}. Its language stays the one the session was created with (the report link
+  sends it back to Mitra); Mitra's story.language is not read. The check-in engine then has nothing to ask (its report
+  phase follows MipStory.status), so the reminders stop. pdf and docx can be empty: a final story may have no PDF yet.
 - Before that nothing is written: the story's updated_at is the REPORT_CONTINUE clock while it is IN_PROGRESS.
 - Edits in Mitra after that: Mitra's story.updated_at is kept in files.source_updated_at, so Mitra's time is only
   ever compared with Mitra's time. A later stamp, or a new PDF or DOCX URL, replaces the text and files (the first
   generated_at stays). An answer older than the saved one (two chats syncing at once) changes nothing, nor does an
   answer without a stamp unless its files are new. A file that is missing from Mitra's answer keeps its last URL.
 - The report card: one chat message per MIP (extra_content.mip_report), posted once the report has a PDF, with
-  the downloads. When its download links change, the card is changed in place and one "report updated" line
-  follows it, with the new downloads again (extra_content.mip_report_update), so they are at the bottom of a long
-  chat. An edit of the text alone changes nothing in the chat.
+  the downloads. After an edit (a later stamp than the saved one) or when its download links change, one "report
+  updated" line follows it, with the downloads again (extra_content.mip_report_update), so they are at the bottom of
+  a long chat; changed links also change the card in place. Mitra can rebuild the PDF at the same URL, so the stamp
+  alone counts as an edit.
 - Status lines before the card (_post_status_line): "your answers are saved" once the user has left Mitra with answers
   (session_status IN_PROGRESS, PAUSED or RESUME, story not final), and "being prepared" while Mitra's chat is completed
   and the story isn't final, or the story is final but has no PDF yet. One chat message per change of state
@@ -91,8 +93,7 @@ from chatbot.services.session_ownership import is_session_owner
 
 logger = logging.getLogger(LOGGER_NAME)
 
-_LANGUAGE_MAX = MipStory._meta.get_field('language').max_length
-_STORY_FIELDS = ['status', 'story_text', 'files', 'language', 'generated_at', 'updated_at']
+_STORY_FIELDS = ['status', 'story_text', 'files', 'generated_at', 'updated_at']
 _CARD_FILTER = f'other_params__{EXTRA_CONTENT_KEY}__{MIP_REPORT_KEY}__{MIP_REPORT_MIP_ID_KEY}'
 _STATUS_FILTER = f'other_params__{EXTRA_CONTENT_KEY}__{MIP_REPORT_STATUS_KEY}__{MIP_REPORT_MIP_ID_KEY}'
 _STATUS_LINE_TEXTS = {MIP_REPORT_LINE_ANSWERS_SAVED: MIP_MSG_STORY_SAVED,
@@ -118,7 +119,6 @@ class MitraStory(NamedTuple):
     session_status: str | None
     stage: str | None        # None: Mitra has no story yet
     text: str | None
-    language: str | None
     updated_at: str | None   # story.updated_at, as Mitra wrote it
     pdf: str | None
     docx: str | None
@@ -232,7 +232,7 @@ def _read_mitra(data, session):
     status = _optional_str(data, 'session_status')
     story = data.get('story')
     if story is None:
-        return MitraStory(status, None, None, None, None, None, None)
+        return MitraStory(status, None, None, None, None, None)
     if not isinstance(story, dict):
         raise MitraBadResponse('[mitra] get_session: story is not an object')
     stage = story.get('stage')
@@ -252,7 +252,6 @@ def _read_mitra(data, session):
         session_status=status,
         stage=stage,
         text=_optional_str(story, 'content'),
-        language=_optional_str(story, 'language'),
         updated_at=_optional_str(story, 'updated_at'),
         pdf=pdf or _newest_file(media, MITRA_MEDIA_TYPE_PDF),
         docx=_newest_file(media, MITRA_MEDIA_TYPE_DOCX),
@@ -339,6 +338,15 @@ def _parse_time(value):
         return None
 
 
+def _is_edit(story, found):
+    """Whether Mitra's answer is a later version of a report that is already saved. A report saved without a stamp
+    can't tell, so only new links count for it."""
+    stored = story.files if isinstance(story.files, dict) else {}
+    saved = stored.get(MIP_STORY_FILE_SOURCE_UPDATED_AT)
+    return story.status == MipStoryStatus.GENERATED and saved is not None \
+        and _compare_stamps(found.updated_at, saved) == 'newer'
+
+
 def _new_files(story, found):
     """MipStory.files after this answer: a file Mitra didn't send keeps its last URL."""
     stored = story.files if isinstance(story.files, dict) else {}
@@ -361,10 +369,10 @@ def _translated_texts(mip, story, found):
         return {}
     if not _card_query(mip).exists():
         message = MIP_MSG_STORY_READY.format(title=mip.title)
-    elif _links(files) != _links(story.files if isinstance(story.files, dict) else {}):
+    elif _is_edit(story, found) or _links(files) != _links(story.files if isinstance(story.files, dict) else {}):
         message = MIP_MSG_STORY_UPDATED.format(title=mip.title)
     else:
-        return {}   # the card's links stay: nothing is posted
+        return {}   # neither an edit nor new links: nothing is posted
     return {message: _translate(mip, message)}
 
 
@@ -396,13 +404,11 @@ def _apply_locked(mip_id, profile, before, found, texts):
     if action is None:
         return _unchanged(story, found)
 
+    edited = _is_edit(story, found)   # before the saved stamp and status are replaced
     files = _new_files(story, found)
     story.files = files
     if found.text is not None or action == _GENERATE:
         story.story_text = found.text
-    language = (found.language or '').strip()
-    if language and len(language) <= _LANGUAGE_MAX:
-        story.language = language
     if action == _GENERATE:
         story.status = MipStoryStatus.GENERATED
         story.generated_at = story.generated_at or timezone.now()
@@ -415,13 +421,14 @@ def _apply_locked(mip_id, profile, before, found, texts):
         mip.save(update_fields=SCHEDULE_FIELDS)
 
     if files[MIP_FILE_PDF]:
-        _post_card(mip, files, texts)
+        _post_card(mip, files, texts, edited)
     state = MIP_STORY_SYNC_GENERATED if action == _GENERATE else MIP_STORY_SYNC_UPDATED
     return StorySyncResult(state, found.session_status, bool(files[MIP_FILE_PDF]), changed=True)
 
 
-def _post_card(mip, files, texts):
-    """Post the report card, or change its downloads in place (+ the "report updated" line when its links change)."""
+def _post_card(mip, files, texts, edited):
+    """Post the report card, or change its downloads in place, and add the "report updated" line after an edit or when
+    the links change."""
     card = _card_query(mip).select_for_update().order_by('created_at', 'pk').first()
     if card is None:
         extra = {
@@ -437,13 +444,12 @@ def _post_card(mip, files, texts):
     old_download = extra.get(DOWNLOAD_KEY) if isinstance(extra.get(DOWNLOAD_KEY), dict) else {}
     download = _download(files, old_download.get(DOWNLOAD_FILE_NAME_KEY)
                          or MIP_STORY_REPORT_FILE_NAME.format(title=mip.title))
-    if download == old_download:
-        return
-    extra[DOWNLOAD_KEY] = download
-    other_params[EXTRA_CONTENT_KEY] = extra
-    card.other_params = other_params
-    card.save(update_fields=['other_params', 'updated_at'])
-    if _download_links(download) != _download_links(old_download):
+    if download != old_download:
+        extra[DOWNLOAD_KEY] = download
+        other_params[EXTRA_CONTENT_KEY] = extra
+        card.other_params = other_params
+        card.save(update_fields=['other_params', 'updated_at'])
+    if edited or _download_links(download) != _download_links(old_download):
         update = {MIP_IDS_KEY: [mip.pk], DOWNLOAD_KEY: dict(download),
                   MIP_REPORT_UPDATE_KEY: {MIP_REPORT_MIP_ID_KEY: mip.pk}}
         _save_message(mip, MIP_MSG_STORY_UPDATED.format(title=mip.title), update, texts)
@@ -451,6 +457,15 @@ def _post_card(mip, files, texts):
 
 def _download_links(download):
     return download.get('pdf_url'), download.get('docx_url')
+
+
+def report_download(mip, files):
+    """The `download` block for a finished report's files (they hold a PDF), named as on its card."""
+    card = _card_query(mip).order_by('created_at', 'pk').first()
+    extra = (card.other_params or {}).get(EXTRA_CONTENT_KEY) if card else None
+    old = (extra or {}).get(DOWNLOAD_KEY)
+    name = old.get(DOWNLOAD_FILE_NAME_KEY) if isinstance(old, dict) else None
+    return _download(files, name or MIP_STORY_REPORT_FILE_NAME.format(title=mip.title))
 
 
 def _download(files, file_name):
