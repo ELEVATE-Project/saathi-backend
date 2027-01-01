@@ -362,13 +362,15 @@ def _links(files):
 
 
 def _translated_texts(mip, story, found):
-    """{English text: translation} for the chat message the sync will likely post, worked out before the lock (a
-    translation is a network call). Under the lock, a text missing here is saved in English."""
+    """{English text: translation} for the chat message the sync will likely post, and for a new card's download file
+    name, worked out before the lock (a translation is a network call). Under the lock, a text missing here is saved
+    in English."""
     files = _new_files(story, found)
     if _action(story, found) is None or not files[MIP_FILE_PDF]:
         return {}
     if not _card_query(mip).exists():
-        message = MIP_MSG_STORY_READY.format(title=mip.title)
+        texts = (MIP_MSG_STORY_READY.format(title=mip.title), _english_file_name(mip))
+        return {text: _translate(mip, text) for text in texts}
     elif _is_edit(story, found) or _links(files) != _links(story.files if isinstance(story.files, dict) else {}):
         message = MIP_MSG_STORY_UPDATED.format(title=mip.title)
     else:
@@ -432,7 +434,7 @@ def _post_card(mip, files, texts, edited):
     card = _card_query(mip).select_for_update().order_by('created_at', 'pk').first()
     if card is None:
         extra = {
-            DOWNLOAD_KEY: _download(files, MIP_STORY_REPORT_FILE_NAME.format(title=mip.title)),
+            DOWNLOAD_KEY: _download(files, texts.get(_english_file_name(mip)) or _english_file_name(mip)),
             MIP_IDS_KEY: [mip.pk],
             MIP_REPORT_KEY: {MIP_REPORT_MIP_ID_KEY: mip.pk},
             **mip_indicator_extra(mip.chat_session.session, MIP_TAG_STORY_GENERATED),
@@ -443,7 +445,7 @@ def _post_card(mip, files, texts, edited):
     extra = dict(other_params.get(EXTRA_CONTENT_KEY) or {})
     old_download = extra.get(DOWNLOAD_KEY) if isinstance(extra.get(DOWNLOAD_KEY), dict) else {}
     download = _download(files, old_download.get(DOWNLOAD_FILE_NAME_KEY)
-                         or MIP_STORY_REPORT_FILE_NAME.format(title=mip.title))
+                         or _english_file_name(mip))
     if download != old_download:
         extra[DOWNLOAD_KEY] = download
         other_params[EXTRA_CONTENT_KEY] = extra
@@ -465,7 +467,11 @@ def report_download(mip, files):
     extra = (card.other_params or {}).get(EXTRA_CONTENT_KEY) if card else None
     old = (extra or {}).get(DOWNLOAD_KEY)
     name = old.get(DOWNLOAD_FILE_NAME_KEY) if isinstance(old, dict) else None
-    return _download(files, name or MIP_STORY_REPORT_FILE_NAME.format(title=mip.title))
+    return _download(files, name or _translate(mip, _english_file_name(mip)) or _english_file_name(mip))
+
+
+def _english_file_name(mip):
+    return MIP_STORY_REPORT_FILE_NAME.format(title=mip.title)
 
 
 def _download(files, file_name):

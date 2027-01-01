@@ -155,6 +155,8 @@
     `extra_content.download {pdf_url, docx_url?, file_name}`, `mip_ids`, `mip_report {mip_id}` and `mip_indicator`.
     It is on the page a plain load returns (the newest messages, however long the chat is), and
     `latest_message_id` points at it.
+  - `file_name` is "<plan title> - celebratory report", translated into the report's language like the card's message
+    (English if the translation fails). It is set when the card is first posted and kept afterwards.
   - An edit in Mitra (a newer `story.updated_at`, or a new PDF) replaces the saved text and files, and one
     "report updated" message follows the card, even when Mitra keeps the same PDF link; new links also update the card
     in place. The report link keeps the language the session was created with, not the one Mitra returns.

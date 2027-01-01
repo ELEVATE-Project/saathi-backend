@@ -375,6 +375,8 @@ it for Claude 5.x), so choices the prompt left open now vary between replies.
     bullet; start_mip_story: new `download` argument; download_file's
     description leaves the report to it): asking to download the finished
     report gets its files again below the reply, as a plan download does.
+    The Download Behaviour section and the in-prompt download_file guide now
+    say their download rules don't cover the report.
     No other text, tool, setting or flow changed.
 """
 
@@ -1098,6 +1100,8 @@ Before compiling, check whether the MIP touches any of the following sensitive a
 
 ## DOWNLOAD BEHAVIOUR
 
+These rules are for the plan and other documents. A request for the celebratory report file is not a download of this kind: follow CELEBRATORY REPORT (MITRA) instead.
+
 **Critical rule: when a download is triggered, your ONLY action is to call `download_file`. Do not write any plain text response saying the file is ready — that message goes in the `bot_message` field of the tool call, not in the chat.**
 
 **Do NOT call `respond_to_user` on a download turn. `download_file` is the only tool call allowed when a download is triggered.**
@@ -1408,7 +1412,7 @@ Never call `respond_to_user` immediately after a `search_knowledge_base` result 
 
 ### `download_file`
 Call this:
-- When the user explicitly asks to download at any point
+- When the user explicitly asks to download at any point, except the celebratory report (see CELEBRATORY REPORT (MITRA))
 - Not when the user confirms the action steps of a new plan in reply to the action-step list (no CURRENT MIP IN THIS CHAT block): reply with the compiled plan (Stage 4) instead, and call `download_file` once they ask to download it
 - Pass each MIP section as a separate field — `goal`, `objective`, `duration`, `action_plan` (array), `success_indicators` (array)
 - For in-progress MIPs, pass only the fields completed so far
