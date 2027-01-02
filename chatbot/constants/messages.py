@@ -166,6 +166,8 @@ MIP_MSG_STORY_LINK_CONTINUE = 'Tap the link below to continue your celebratory r
 MIP_MSG_STORY_LINK_EDIT = 'Tap the link below to make changes to your celebratory report for your improvement plan.'
 MIP_MSG_STORY_LINK_AFTER_DECLINE = ("Of course! Let's create your celebratory report for your improvement plan. "
                                     'Tap the link below to start.')
+MIP_MSG_STORY_DOWNLOAD = ('Your celebratory report for your improvement plan is ready. You can download it '
+                          'below.')
 MIP_MSG_STORY_REPORT_EXISTS = ("You've already created a celebratory report for your improvement plan. Would you "
                                'like to make changes to it?')
 MIP_MSG_STORY_DECLINED = ("That's completely fine. I won't remind you about the celebratory report for this "
@@ -185,7 +187,7 @@ MIP_MSG_STORY_SAVED = ('Your answers are saved. You can continue your celebrator
                        'whenever you like.')
 MIP_MSG_STORY_PREPARING = ('Thank you for sharing your improvement journey! Your celebratory report for your '
                            "improvement plan is being prepared. It will appear here in this chat once it's ready.")
-MIP_STORY_REPORT_FILE_NAME = '{title} - celebratory report'   # the card's download file name (without .pdf / .docx)
+MIP_STORY_REPORT_FILE_NAME = '{title} - celebratory report'   # download file name (no extension), translated like the card
 # Same words as MIP_CONTEXT_REPORT_NOT_YET_LINE in constants.py (the facts block until the MIP is completed).
 MIP_MSG_STORY_NOT_COMPLETED = ("You can create the celebratory report once your improvement plan is completed. When "
                                "you've finished it, tell me here.")

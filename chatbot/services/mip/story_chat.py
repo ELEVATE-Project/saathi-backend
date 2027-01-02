@@ -26,6 +26,8 @@ start_story(mip, ...) is the start_mip_story tool's work, for a MIP of the user'
 - the button's action follows the story: none or DECLINED gives START, IN_PROGRESS gives CONTINUE, and GENERATED gives
   EDIT only after the user said yes to "make changes?" (story 2104); before that the reply asks it;
 - the story's status is never changed here (the open-story endpoint does that on the tap), except by decline;
+- a request for a finished report's files (download) posts them again below the reply
+  (extra_content.mip_report_download); before the report is finished the usual button is given;
 - its reply clears a report offer complete_mip added earlier in the same turn: that reply already answers about the
   report, so the offer is neither added below it nor counted;
 - decline stores a DECLINED story (no provider when the report was never opened) and works out the next check-in, so
@@ -42,6 +44,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from chatbot.constants.constants import (
+    DOWNLOAD_KEY, MIP_FILE_PDF, MIP_REPORT_DOWNLOAD_KEY, MIP_REPORT_MIP_ID_KEY, MIP_TOOL_NEXT_STORY_DOWNLOAD,
+    MIP_TOOL_NEXT_STORY_PREPARING, MIP_TOOL_RESULT_REPORT_DOWNLOAD, MIP_TOOL_RESULT_REPORT_PREPARING,
     LOGGER_NAME, MIP_HISTORY_REASON_REPORT_OFFERED, MIP_HISTORY_REASON_STORY_DECLINED, MIP_IDS_KEY,
     MIP_REDIRECT_ACTION_KEY, MIP_REDIRECT_KEY, MIP_REDIRECT_MIP_ID_KEY, MIP_REDIRECT_PROVIDER_KEY,
     MIP_REPORT_OFFER_KEY, MIP_STORY_ACTION_CONTINUE, MIP_STORY_ACTION_EDIT, MIP_STORY_ACTION_START,
@@ -54,7 +58,7 @@ from chatbot.constants.constants import (
 from chatbot.constants.messages import (
     MIP_MSG_REPORT_OFFER, MIP_MSG_REPORT_OFFER_FIRST, MIP_MSG_STORY_DECLINED, MIP_MSG_STORY_LINK_AFTER_DECLINE,
     MIP_MSG_STORY_LINK_CONTINUE, MIP_MSG_STORY_LINK_EDIT, MIP_MSG_STORY_LINK_START, MIP_MSG_STORY_NOT_COMPLETED,
-    MIP_MSG_STORY_REPORT_EXISTS, MIP_MSG_STORY_REPORT_KEPT, MIP_MSG_STORY_REPORT_OFF, MIP_MSG_TOOL_NEEDS_USER_REPLY,
+    MIP_MSG_STORY_DOWNLOAD, MIP_MSG_STORY_PREPARING, MIP_MSG_STORY_REPORT_EXISTS, MIP_MSG_STORY_REPORT_KEPT, MIP_MSG_STORY_REPORT_OFF, MIP_MSG_TOOL_NEEDS_USER_REPLY,
 )
 from chatbot.models import MipStory
 from chatbot.models.enums import MipCheckInTrigger, MipStatus, MipStoryStatus
@@ -63,6 +67,7 @@ from chatbot.services.mip.check_in_messages import _made_report_before
 from chatbot.services.mip.common import SCHEDULE_FIELDS, get_story_provider, locked_mip
 from chatbot.services.mip.creation import rule_chips
 from chatbot.services.mip.story_open import story_language
+from chatbot.services.mip.story_sync import report_download
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -227,7 +232,7 @@ def _drop_offer_extra(extra_content, offer):
 
 # ── start_mip_story ──────────────────────────────────────────────────────────
 
-def start_story(mip, *, decline=False, make_changes=False, untrusted=False):
+def start_story(mip, *, decline=False, make_changes=False, download=False, untrusted=False):
     """start_mip_story for `mip` (already checked to be in the user's own chat): a StoryReply. `untrusted`: the turn
     holds retrieved text, so a decline is refused. A database error is raised (the tool loop reports it)."""
     if mip.status != MipStatus.COMPLETED:
@@ -238,6 +243,11 @@ def start_story(mip, *, decline=False, make_changes=False, untrusted=False):
             return StoryReply(MIP_TOOL_RESULT_REFUSED, MIP_MSG_TOOL_NEEDS_USER_REPLY, MIP_TOOL_NEXT_NEEDS_FRESH_REPLY,
                               _extra({}))
         return _decline(mip.pk)
+    if download and not make_changes:
+        # A finished report's files are given even with the report switched off: its card is in the chat already.
+        story = MipStory.objects.filter(mip_id=mip.pk).only('status', 'files').first()
+        if story is not None and story.status == MipStoryStatus.GENERATED:
+            return _report_files(mip, story.files)
     provider = get_story_provider(mip.chat_session.company_bot)
     if provider is None:
         logger.info('[mip] MIP %s: no report button, the report is off for the company', mip.pk)
@@ -291,6 +301,21 @@ def _decline(mip_id):
 def _report_exists(mip):
     return _reply(MIP_TOOL_RESULT_REPORT_EXISTS, MIP_MSG_STORY_REPORT_EXISTS, MIP_TOOL_NEXT_STORY_REPORT_EXISTS, mip,
                   chips=list(_MAKE_CHANGES_CHIPS))
+
+
+def _report_files(mip, files):
+    """The finished report's downloads again, as a plan's download is; without a PDF yet, that it is being prepared."""
+    if not (isinstance(files, dict) and files.get(MIP_FILE_PDF)):
+        return _reply(MIP_TOOL_RESULT_REPORT_PREPARING, MIP_MSG_STORY_PREPARING, MIP_TOOL_NEXT_STORY_PREPARING, mip)
+    extra = _extra({
+        DOWNLOAD_KEY: report_download(mip, files),
+        MIP_IDS_KEY: [mip.pk],
+        MIP_REPORT_DOWNLOAD_KEY: {MIP_REPORT_MIP_ID_KEY: mip.pk},
+        QUICK_REPLY_CHIPS_KEY: [],
+    })
+    logger.info('[mip] MIP %s: report files given again', mip.pk)
+    return StoryReply(MIP_TOOL_RESULT_REPORT_DOWNLOAD, MIP_MSG_STORY_DOWNLOAD.format(title=mip.title),
+                      MIP_TOOL_NEXT_STORY_DOWNLOAD, extra)
 
 
 def _reply(result, template, next_line, mip, *, chips=()):

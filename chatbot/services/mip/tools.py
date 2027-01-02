@@ -43,7 +43,7 @@ chatbot/scripts/bot_setup/saathi_bot.py TOOL_CONTEXT.
   already has its MIP. Nothing is saved. With other_params.mip.on_limit NEW_CHAT_BUTTON (the default) the reply
   gets extra_content.action {type: NEW_CHAT, label, carry_text}: saathi-frontend shows a "Start a new chat"
   button that opens a new chat and sends carry_text (the request plus those details) as its first message.
-- start_mip_story {mip_id, decline?, make_changes?}: the celebratory report of a completed MIP; story_chat.start_story.
+- start_mip_story {mip_id, decline?, make_changes?, download?}: the celebratory report of a completed MIP; story_chat.start_story.
   The reply gets the report button (extra_content.redirect, action START / CONTINUE / EDIT), asks "make
   changes?" about a generated report, or with decline stops the report reminders. It never calls Mitra.
 
@@ -83,7 +83,7 @@ from chatbot.constants.constants import (
     MIP_TOOL_ARG_CHALLENGES, MIP_TOOL_ARG_CHANGE_CHOICE, MIP_TOOL_ARG_DONE, MIP_TOOL_ARG_END_DATE,
     MIP_TOOL_ARG_END_DATE_UNKNOWN,
     MIP_TOOL_ARG_MIP_ID, MIP_TOOL_ARG_NO_USABLE_DATE, MIP_TOOL_ARG_START_DATE, MIP_TOOL_ARG_START_DATE_UNKNOWN,
-    MIP_TOOL_ARG_DECLINE, MIP_TOOL_ARG_MAKE_CHANGES,
+    MIP_TOOL_ARG_DECLINE, MIP_TOOL_ARG_DOWNLOAD, MIP_TOOL_ARG_MAKE_CHANGES,
     MIP_TOOL_ARG_KNOWN_DETAILS, MIP_TOOL_ARG_NEW_CHALLENGE, MIP_TOOL_ARG_STEP_NUMBERS, MIP_TOOL_ARG_WITHDRAW, MIP_TOOL_CLAIM_COMPLETION, MIP_TOOL_CLOSE, MIP_TOOL_COMPLETE,
     MIP_CHECK_IN_CLAIM_REPLY_DAYS, MIP_CHECK_IN_KEY, MIP_COMPLETION_REFUSED_FUTURE, MIP_TOOL_NEXT_END_DATE_FUTURE,
     MIP_COMPLETION_REFUSED_COMPLETED, MIP_TOOL_NEXT_END_DATE_COMPLETED,
@@ -812,6 +812,7 @@ def _update_progress(mip, arguments, call):
 def _start_story(mip, arguments, call):
     reply = story_chat.start_story(mip, decline=_flag(arguments.get(MIP_TOOL_ARG_DECLINE)),
                                    make_changes=_flag(arguments.get(MIP_TOOL_ARG_MAKE_CHANGES)),
+                       download=_flag(arguments.get(MIP_TOOL_ARG_DOWNLOAD)),
                                    untrusted=call.untrusted_context)
     fields = {'action': reply.action} if reply.action else {}
     return MipToolResult(_result(reply.result, mip_id=mip.pk, **fields, message=reply.message, next=reply.next),
